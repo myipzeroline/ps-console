@@ -75,6 +75,7 @@ export const DEFAULT_SITE: SiteSettings = {
     km: "ប្រាក់បញ្ញើដែលបានអនុម័តចូលគណនីហ្គេម pussy888 របស់អ្នកដោយស្វ័យប្រវត្តិ។ លេងបានភ្លាមៗក្នុងកម្មវិធី។",
   },
   staffTotpRequired: false,
-  gameAndroidUrl: "",
-  gameIosUrl: "",
+  // Android: pussy888's download page. iPhone: the web version, played in Safari.
+  gameAndroidUrl: "https://download.pussy888.com/",
+  gameIosUrl: "https://pussy888.mobi/",
 };
