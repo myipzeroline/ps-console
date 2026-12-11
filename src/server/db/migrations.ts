@@ -1,0 +1,389 @@
+// src/server/db/migrations.ts
+/**
+ * Schema this app owns. Append only. Times are epoch ms, money integer satang.
+ * Staff ids are copied from `users.id` (see import-staff.ts), so `employees.id` is also the value
+ * historical `actor_id` / `created_by` columns hold.
+ *
+ * The member tables (users, deposits, …) came with the database this site was cloned from
+ * (scripts/clone-db.mjs). The pussy888 member site (../pussymobi) has no migrator of its own: the
+ * tables it needs beyond those are created here (game_*, member_checkins, member_redemptions).
+ */
+import { LOBBY_SEED } from "./lobby-seed";
+
+export interface Migration {
+  version: number;
+  name: string;
+  statements: string[];
+}
+
+const T = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+/** A string literal for seed rows written in SQL (fixed data from this repository, never input). */
+const sqlText = (v: string) => `'${v.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+
+/** The lobby's launch list as one INSERT (migration 16). */
+function lobbySeed(): string {
+  const now = Date.UTC(2026, 11, 11);
+  const rows = LOBBY_SEED.map(
+    (g) => `(${sqlText(g.name)}, ${sqlText(g.category)}, ${sqlText(g.image)}, ${sqlText(g.blurb)}, ${sqlText(JSON.stringify(g.i18n))}, ${g.hue}, ${g.sort}, 1, ${now}, ${now})`,
+  );
+  return `INSERT INTO lobby_games (name, category, image, blurb, i18n, hue, sort, active, created_at, updated_at) VALUES\n${rows.join(",\n")}`;
+}
+
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: "employee schema",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS employee_roles (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(60) NOT NULL,
+        description VARCHAR(200) NOT NULL DEFAULT '',
+        permissions TEXT NOT NULL,
+        is_owner TINYINT(1) NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        UNIQUE KEY employee_roles_name (name)
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS employees (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        username VARCHAR(40) NOT NULL,
+        password_hash VARCHAR(200) NOT NULL,
+        name VARCHAR(100) NOT NULL DEFAULT '',
+        status ENUM('active','suspended') NOT NULL DEFAULT 'active',
+        employee_role_id INT NULL,
+        totp_secret VARCHAR(64) NULL,
+        totp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+        totp_last_step BIGINT NULL,
+        must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+        note VARCHAR(255) NULL,
+        created_at BIGINT NOT NULL,
+        last_login_at BIGINT NULL,
+        last_ip VARCHAR(45) NULL,
+        UNIQUE KEY employees_username (username),
+        CONSTRAINT employees_role_fk FOREIGN KEY (employee_role_id) REFERENCES employee_roles (id)
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS employee_sessions (
+        token_hash CHAR(64) NOT NULL PRIMARY KEY,
+        employee_id INT NOT NULL,
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        last_seen_at BIGINT NOT NULL,
+        ip VARCHAR(45) NULL,
+        user_agent VARCHAR(255) NULL,
+        KEY employee_sessions_employee (employee_id),
+        KEY employee_sessions_expires (expires_at),
+        CONSTRAINT employee_sessions_fk FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE CASCADE
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS employee_session_ends (
+        token_hash CHAR(64) NOT NULL PRIMARY KEY,
+        employee_id INT NOT NULL,
+        reason VARCHAR(20) NOT NULL,
+        ended_at BIGINT NOT NULL,
+        by_ip VARCHAR(45) NULL,
+        KEY employee_session_ends_at (ended_at),
+        KEY employee_session_ends_employee (employee_id)
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS employee_login_challenges (
+        token_hash CHAR(64) NOT NULL PRIMARY KEY,
+        employee_id INT NOT NULL,
+        next_path VARCHAR(200) NOT NULL DEFAULT '/',
+        attempts INT NOT NULL DEFAULT 0,
+        expires_at BIGINT NOT NULL,
+        KEY employee_login_challenges_expires (expires_at),
+        CONSTRAINT employee_login_challenges_fk FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE CASCADE
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS employee_login_attempts (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        identifier VARCHAR(100) NOT NULL,
+        ip VARCHAR(45) NULL,
+        at BIGINT NOT NULL,
+        KEY employee_login_attempts_ident (identifier, at),
+        KEY employee_login_attempts_ip (ip, at)
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS employee_auth_log (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        employee_id INT NULL,
+        identifier VARCHAR(100) NULL,
+        event VARCHAR(30) NOT NULL,
+        ip VARCHAR(45) NULL,
+        user_agent VARCHAR(255) NULL,
+        created_at BIGINT NOT NULL,
+        KEY employee_auth_log_employee (employee_id, created_at),
+        KEY employee_auth_log_created (created_at)
+      ) ${T}`,
+    ],
+  },
+  {
+    version: 2,
+    name: "employee avatar",
+    statements: ["ALTER TABLE employees ADD COLUMN IF NOT EXISTS avatar VARCHAR(16) NULL"],
+  },
+  {
+    // A deleted account keeps its row, so history still names who did what.
+    version: 3,
+    name: "employee deletion",
+    statements: ["ALTER TABLE employees ADD COLUMN IF NOT EXISTS deleted_at BIGINT NULL"],
+  },
+  {
+    // The linked LINE account: one row of state shared by the back office and the worker, and the
+    // library's session (encrypted).
+    version: 4,
+    name: "line connection",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS line_connection (
+        id TINYINT NOT NULL PRIMARY KEY,
+        wanted TINYINT(1) NOT NULL DEFAULT 0,
+        status VARCHAR(16) NOT NULL DEFAULT 'disconnected',
+        requested_at BIGINT NOT NULL DEFAULT 0,
+        qr_url VARCHAR(1000) NULL,
+        pincode VARCHAR(12) NULL,
+        display_name VARCHAR(100) NULL,
+        error VARCHAR(20) NULL,
+        worker_seen_at BIGINT NULL
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS line_session (
+        name VARCHAR(190) NOT NULL PRIMARY KEY,
+        value MEDIUMTEXT NOT NULL
+      ) ${T}`,
+    ],
+  },
+  {
+    // Friends of the linked account, who of them is recorded, and the messages received from those.
+    version: 5,
+    name: "line chats",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS line_contacts (
+        mid VARCHAR(40) NOT NULL PRIMARY KEY,
+        name VARCHAR(100) NOT NULL DEFAULT '',
+        friend TINYINT(1) NOT NULL DEFAULT 0,
+        recorded TINYINT(1) NOT NULL DEFAULT 0,
+        updated_at BIGINT NOT NULL
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS line_messages (
+        message_id VARCHAR(32) NOT NULL PRIMARY KEY,
+        mid VARCHAR(40) NOT NULL,
+        type VARCHAR(16) NOT NULL,
+        text TEXT NULL,
+        sent_at BIGINT NOT NULL,
+        unsent_at BIGINT NULL,
+        created_at BIGINT NOT NULL,
+        KEY line_messages_chat (mid, sent_at),
+        KEY line_messages_sent (sent_at)
+      ) ${T}`,
+    ],
+  },
+  {
+    // Only chosen people are kept (and, for their name, those whose messages are still stored).
+    version: 6,
+    name: "line contacts chosen only",
+    statements: [
+      "DELETE FROM line_contacts WHERE recorded = 0 AND NOT EXISTS (SELECT 1 FROM line_messages m WHERE m.mid = line_contacts.mid)",
+      "ALTER TABLE line_contacts DROP COLUMN IF EXISTS friend",
+    ],
+  },
+  {
+    // The friend list is read from LINE only when the owner asks for it.
+    version: 7,
+    name: "line contacts on demand",
+    statements: ["ALTER TABLE line_connection ADD COLUMN IF NOT EXISTS contacts_asked_at BIGINT NOT NULL DEFAULT 0"],
+  },
+  {
+    // The message as received, as JSON, so nothing about it is lost to the columns above.
+    version: 8,
+    name: "line message json",
+    statements: ["ALTER TABLE line_messages ADD COLUMN IF NOT EXISTS raw MEDIUMTEXT NULL AFTER text"],
+  },
+  {
+    // Cards saved before their summary was shown.
+    version: 9,
+    name: "line card summaries",
+    statements: [
+      `UPDATE line_messages SET text = LEFT(JSON_VALUE(raw, '$.contentMetadata.ALT_TEXT'), 10000)
+       WHERE type IN ('FLEX', 'RICH') AND text IS NULL AND raw IS NOT NULL`,
+    ],
+  },
+  {
+    // Was the lottery's payout holds; the lottery is gone, so it creates nothing. Kept so versions stay put.
+    version: 10,
+    name: "payout holds (removed with the lottery)",
+    statements: [],
+  },
+  {
+    // What each member was paid back for the net loss of a week; the key makes paying idempotent.
+    version: 11,
+    name: "weekly cashback",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS cashback_weekly (
+        user_id INT NOT NULL,
+        week_key CHAR(10) NOT NULL,
+        net_loss BIGINT NOT NULL,
+        bp INT NOT NULL,
+        amount BIGINT NOT NULL,
+        created_at BIGINT NOT NULL,
+        PRIMARY KEY (user_id, week_key),
+        KEY cashback_weekly_week (week_key)
+      ) ${T}`,
+    ],
+  },
+  {
+    // pussy888: one game account per member (the username and password they sign in to the pussy888
+    // app with; the password encrypted with GAME_SECRET_KEY) and every credit transfer into or out of it.
+    // A transfer row is written before the API is called, so an answer lost on the way is found again
+    // by its order id (getOrder) instead of being guessed.
+    version: 12,
+    name: "pussy888 accounts and transfers",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS game_accounts (
+        user_id INT NOT NULL PRIMARY KEY,
+        username VARCHAR(40) NOT NULL,
+        password_enc VARCHAR(255) NULL,
+        status ENUM('active','disabled') NOT NULL DEFAULT 'active',
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        UNIQUE KEY game_accounts_username (username),
+        CONSTRAINT game_accounts_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS game_transfers (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        order_id VARCHAR(50) NOT NULL,
+        user_id INT NOT NULL,
+        username VARCHAR(40) NOT NULL,
+        amount BIGINT NOT NULL,
+        reason VARCHAR(20) NOT NULL,
+        status ENUM('pending','done','failed','unknown','returned') NOT NULL DEFAULT 'pending',
+        code INT NULL,
+        message VARCHAR(255) NULL,
+        game_balance BIGINT NULL,
+        ref VARCHAR(40) NULL,
+        actor_id INT NULL,
+        checks INT NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        finished_at BIGINT NULL,
+        UNIQUE KEY game_transfers_order (order_id),
+        KEY game_transfers_user (user_id, id),
+        KEY game_transfers_status (status, updated_at),
+        KEY game_transfers_created (created_at)
+      ) ${T}`,
+    ],
+  },
+  {
+    // What each member bet and what the house won on a Bangkok day, read from the pussy888 reports.
+    // counted_bets: the part of `bets` already taken off the member's turnover requirement.
+    // aff_paid_at: when the referral commission on that day's bets was paid (finished days only).
+    version: 13,
+    name: "game daily stats",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS game_daily_stats (
+        day_key CHAR(10) NOT NULL,
+        user_id INT NOT NULL,
+        bets BIGINT NOT NULL DEFAULT 0,
+        house_win BIGINT NOT NULL DEFAULT 0,
+        counted_bets BIGINT NOT NULL DEFAULT 0,
+        aff_paid_at BIGINT NULL,
+        synced_at BIGINT NOT NULL,
+        PRIMARY KEY (day_key, user_id),
+        KEY game_daily_stats_user (user_id, day_key),
+        KEY game_daily_stats_aff (aff_paid_at, day_key)
+      ) ${T}`,
+    ],
+  },
+  {
+    // Daily check-ins and point-shop redemptions (the member site writes them, this app reports them).
+    version: 14,
+    name: "member check-ins and redemptions",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS member_checkins (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        day_key CHAR(10) NOT NULL,
+        streak_day TINYINT NOT NULL,
+        points INT NOT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY member_checkins_day (user_id, day_key),
+        KEY member_checkins_created (created_at)
+      ) ${T}`,
+      `CREATE TABLE IF NOT EXISTS member_redemptions (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        item_id VARCHAR(16) NOT NULL,
+        day_key CHAR(10) NOT NULL,
+        points INT NOT NULL,
+        credit BIGINT NOT NULL,
+        created_at BIGINT NOT NULL,
+        KEY member_redemptions_user (user_id, day_key),
+        KEY member_redemptions_item (item_id, day_key),
+        KEY member_redemptions_created (created_at)
+      ) ${T}`,
+    ],
+  },
+  {
+    // VIP levels members reached: one row per member and level, written with the level-up bonus, so
+    // a bonus is paid once whatever runs twice.
+    version: 15,
+    name: "member levels",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS member_levels (
+        user_id INT NOT NULL,
+        level TINYINT NOT NULL,
+        name VARCHAR(40) NOT NULL,
+        bets BIGINT NOT NULL,
+        bonus BIGINT NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        PRIMARY KEY (user_id, level),
+        KEY member_levels_created (created_at),
+        CONSTRAINT member_levels_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+      ) ${T}`,
+    ],
+  },
+  {
+    // Pictures staff manage: the lobby's games (with covers) instead of a list in the member site's
+    // code, a picture per promotion, and room for CDN addresses (domain/media-ref) where file names were.
+    version: 16,
+    name: "lobby games and pictures",
+    statements: [
+      "ALTER TABLE banners MODIFY image VARCHAR(255) NULL",
+      "ALTER TABLE promotions ADD COLUMN IF NOT EXISTS image VARCHAR(255) NULL",
+      `CREATE TABLE IF NOT EXISTS lobby_games (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(60) NOT NULL,
+        category ENUM('hot','new','jackpot') NOT NULL,
+        image VARCHAR(255) NOT NULL,
+        blurb VARCHAR(200) NOT NULL DEFAULT '',
+        i18n TEXT NULL,
+        hue SMALLINT NOT NULL DEFAULT 30,
+        sort INT NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        KEY lobby_games_list (category, sort)
+      ) ${T}`,
+      lobbySeed(),
+    ],
+  },
+];
+
+/** Every table this app creates, children first (tests truncate and drop in this order). */
+export const APP_TABLES = [
+  "lobby_games",
+  "member_levels",
+  "member_redemptions",
+  "member_checkins",
+  "game_daily_stats",
+  "game_transfers",
+  "game_accounts",
+  "cashback_weekly",
+  "line_messages",
+  "line_contacts",
+  "line_session",
+  "line_connection",
+  "employee_auth_log",
+  "employee_login_attempts",
+  "employee_login_challenges",
+  "employee_session_ends",
+  "employee_sessions",
+  "employees",
+  "employee_roles",
+  "schema_migrations_admin",
+] as const;

@@ -1,0 +1,35 @@
+import type { ledger as th } from "../th/ledger";
+
+export const ledger: typeof th = {
+  tx: {
+    deposit: "ငွေသွင်း",
+    bonus: "ပရိုမိုးရှင်း ဘောနပ်",
+    withdraw: "ငွေထုတ်",
+    withdraw_refund: "ငွေထုတ် ပြန်အမ်း",
+    cashback_earn: "ရှုံးငွေ ပြန်အမ်း",
+    cashback_claim: "ပြန်အမ်းငွေ ထုတ်ယူ",
+    aff_earn: "မိတ်ဆက် ကော်မရှင်",
+    aff_transfer: "မိတ်ဆက် ဝင်ငွေ ထုတ်ယူ",
+    voucher: "ကူပွန်",
+    adjust: "ဝန်ထမ်းမှ ငွေညှိ",
+    game: "လှုပ်ရှားမှု ဆု",
+    game_in: "ဂိမ်းထဲသို့ ခရက်ဒစ်ထည့်",
+    game_out: "ဂိမ်းမှ ခရက်ဒစ်ထုတ်",
+    level_bonus: "VIP အဆင့်တက်ဆုကြေး",
+  },
+  banks: {
+    kbank: { name: "Kasikornbank", short: "KBank" },
+    scb: { name: "Siam Commercial Bank", short: "SCB" },
+    bbl: { name: "Bangkok Bank", short: "BBL" },
+    ktb: { name: "Krungthai Bank", short: "KTB" },
+    bay: { name: "Bank of Ayudhya (Krungsri)", short: "Krungsri" },
+    ttb: { name: "TMBThanachart Bank", short: "ttb" },
+    gsb: { name: "Government Savings Bank", short: "GSB" },
+    baac: { name: "Bank for Agriculture and Agricultural Cooperatives", short: "BAAC" },
+    kkp: { name: "Kiatnakin Phatra Bank", short: "KKP" },
+    cimb: { name: "CIMB Thai Bank", short: "CIMB" },
+    uob: { name: "UOB Thailand", short: "UOB" },
+    lhb: { name: "Land and Houses Bank", short: "LH Bank" },
+    ghb: { name: "Government Housing Bank", short: "GHB" },
+  } as Record<string, { name: string; short: string }>,
+};
