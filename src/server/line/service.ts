@@ -30,7 +30,7 @@ export function startLine() {
 
   void outsideTx(() =>
     serveLine({
-      withLock: async (fn) => void (await withLock("chokprathan-admin:line", fn)),
+      withLock: async (fn) => void (await withLock("pussymobi-admin:line", fn)),
       session() {
         const driver = createDriver(key, device);
         const runner = createRunner({
