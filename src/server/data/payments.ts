@@ -9,6 +9,10 @@ import { PROVIDER_IDS, providerOf, type CheckResult } from "@/server/payments/pr
 import { openGatewaySecret } from "@/server/payments/secret";
 import { can } from "@/server/services/employee-auth";
 import { requireEmployee } from "@/server/session";
+import { resolveRange } from "@/domain/periods";
+import { formatDayMonth } from "@/i18n/format";
+import { getI18n } from "@/i18n/rsc";
+import { gatewayFlow, gatewayPayouts, gatewayRequests } from "@/server/stats/flow";
 
 export interface GatewayView {
   id: number;
@@ -178,3 +182,41 @@ export async function getPaymentsPage() {
     ),
   };
 }
+
+/**
+ * The payment gateway page's overview for a period: QR deposits and gateway payouts over time, what became
+ * of QR requests and payouts, overall and for each gateway.
+ */
+export async function getPaymentsStats(input: { period?: string; from?: string; to?: string }) {
+  await requireEmployee("banks.view");
+  const { lang } = await getI18n();
+  await io();
+  const now = Date.now();
+  const range = resolveRange(input, now) ?? resolveRange({ period: "today" }, now)!;
+  const gateways = await tolerateMissingColumn(
+    () =>
+      tolerateMissingTable(
+        () => q<{ id: number; name: string; provider: string; mode: string; logo: string | null }>("SELECT id, name, provider, mode, logo FROM payment_gateways WHERE archived_at IS NULL ORDER BY sort, id"),
+        [],
+      ),
+    [],
+  );
+  const [requests, payouts, flow, each] = await Promise.all([
+    gatewayRequests(range),
+    gatewayPayouts(range),
+    gatewayFlow(range, (ms) => formatDayMonth(ms, lang)),
+    Promise.all(
+      gateways.map(async (g) => ({
+        id: Number(g.id),
+        name: g.name,
+        sandbox: g.mode === "sandbox",
+        logo: gatewayLogoSrc(g.provider, g.logo),
+        requests: await gatewayRequests(range, Number(g.id)),
+        payouts: await gatewayPayouts(range, Number(g.id)),
+      })),
+    ),
+  ]);
+  return { range, requests, payouts, flow, gateways: each };
+}
+
+export type PaymentsStats = Awaited<ReturnType<typeof getPaymentsStats>>;

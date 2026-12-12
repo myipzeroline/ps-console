@@ -15,6 +15,7 @@ import { getAgent, pussy888Config } from "@/server/pussy888";
 import { lastStatsSync, SYNC_EVERY } from "@/server/services/game-stats";
 import { seriesOf, sumGame, sumMoney, sumTx, AFFILIATE_TYPES, CASHBACK_TYPES } from "@/server/stats/derive";
 import { rangeStats, type RangeStats } from "@/server/stats/store";
+import { depositChannels, gatewayPayouts, gatewayRequests, lineMatches, moneyFlow, noticesToReview } from "@/server/stats/flow";
 import { requireEmployee } from "@/server/session";
 
 /** Play over the range from pussy888's daily reports (see server/stats). */
@@ -184,6 +185,18 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
   const money = (show.finance || show.members) && stats ? moneyTotals(stats) : null;
   const moneyPrev = (show.finance || show.members) && statsPrev ? moneyTotals(statsPrev) : null;
   const chart = (show.money || show.finance) && stats ? series(range, stats, lang) : null;
+  // Money in and out against what usually happens, and how it came in and went out.
+  const showFlow = show.money || show.finance;
+  const [flow, channels, requests, payouts, line, notices] = showFlow
+    ? await Promise.all([
+        moneyFlow(range, now, (ms) => formatDayMonth(ms, lang)),
+        depositChannels(range),
+        gatewayRequests(range),
+        gatewayPayouts(range),
+        lineMatches(range),
+        noticesToReview(),
+      ])
+    : [null, null, null, null, null, null];
 
   const rewardTotal = costs ? costs.bonus + costs.voucher + costs.prizes + costs.cashback + costs.affiliate : 0;
   return {
@@ -214,6 +227,11 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
       },
     },
     chart,
+    flow,
+    channels,
+    gateway: requests && payouts ? { requests, payouts } : null,
+    line,
+    notices,
     players,
     queue,
     owed,

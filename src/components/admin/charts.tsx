@@ -35,7 +35,7 @@ const full = (v: number, kind: ValueKind) => (kind === "baht" ? `฿${formatBaht
 const compact = (v: number, kind: ValueKind) => (kind === "baht" ? formatCompactBaht(v) : Math.abs(v) >= 10_000 ? `${(v / 1000).toFixed(1).replace(/\.0$/, "")}K` : formatNumber(v));
 
 /** 4-6 round ticks covering [min, max] and zero. */
-function niceTicks(min: number, max: number): number[] {
+export function niceTicks(min: number, max: number): number[] {
   const lo = Math.min(0, min);
   const hi = Math.max(0, max);
   if (lo === hi) return [0, 1];

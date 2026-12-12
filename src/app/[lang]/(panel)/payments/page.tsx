@@ -1,23 +1,157 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AddGateway, CopyLink, GatewayLogoTools, GatewayTools } from "@/components/admin/payment-gateways";
+import { FlowChart } from "@/components/admin/flow-chart";
+import { KpiStrip } from "@/components/admin/kpi-strip";
+import { PeriodFilter } from "@/components/admin/period-filter";
+import { ShareCard } from "@/components/admin/share-bars";
+import { formatBaht } from "@/core/rules/money";
+import { sharePercents } from "@/domain/flow";
 import { Table, Td, Th } from "@/components/admin/ui";
 import { Badge, Card, Money, PageHeader, SectionTitle, Skeleton, type BadgeTone } from "@/components/ui/primitives";
-import { fmt, formatDateTime } from "@/i18n/format";
+import { fmt, formatDateTime, formatNumber } from "@/i18n/format";
 import { getI18n, titled } from "@/i18n/rsc";
-import { getPaymentsPage, type GatewayView } from "@/server/data/payments";
+import { getPaymentsPage, getPaymentsStats, type GatewayView } from "@/server/data/payments";
 
 export const generateMetadata = () => titled((t) => t.admin.content.payments.title);
 
-export default async function PaymentsPage() {
+export default async function PaymentsPage({ searchParams }: PageProps<"/[lang]/payments">) {
   const p = (await getI18n()).t.admin.content.payments;
   return (
     <>
       <PageHeader title={p.title} description={p.description} />
-      <Suspense fallback={<Skeleton className="h-[520px] rounded-card" />}>
-        <Body />
-      </Suspense>
+      <div className="flex flex-col gap-10">
+        <Suspense fallback={<Skeleton className="h-[640px] rounded-card" />}>
+          <Overview searchParams={searchParams} />
+        </Suspense>
+        <Suspense fallback={<Skeleton className="h-[520px] rounded-card" />}>
+          <Body />
+        </Suspense>
+      </div>
     </>
+  );
+}
+
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const baht = (satang: number) => `฿${formatBaht(satang, { decimals: "auto" })}`;
+
+/** The period's QR deposits and gateway payouts: headline figures, the flow over time, what became of them, per gateway. */
+async function Overview({ searchParams }: Pick<PageProps<"/[lang]/payments">, "searchParams">) {
+  const sp = await searchParams;
+  const [s, { t }] = await Promise.all([getPaymentsStats({ period: one(sp.period), from: one(sp.from), to: one(sp.to) }), getI18n()]);
+  const p = t.admin.content.payments.stats;
+  const db = t.admin.dashboard;
+  const fl = db.flow;
+  const items = (n: string) => fmt(db.items, { n });
+  const r = s.requests;
+  const o = s.payouts;
+  const requests = r.paid.n + r.waiting.n + r.closed.n;
+  const payouts = o.paid.n + o.out.n + o.failed.n;
+  const rate = (a: number, rest: number) => (a + rest > 0 ? `${sharePercents([a, rest])[0]}%` : "-");
+  return (
+    <section aria-labelledby="pay-overview" className="flex flex-col gap-5">
+      <h2 id="pay-overview" className="text-lg font-semibold text-ink">
+        {p.title}
+      </h2>
+      <PeriodFilter basePath="/payments" range={s.range} />
+      <KpiStrip
+        items={[
+          { key: "qr", label: p.qr, swatch: "viz-1", value: baht(r.paid.sum), sub: fmt(p.qrHint, { n: formatNumber(r.paid.n), avg: baht(r.paid.n ? Math.round(r.paid.sum / r.paid.n) : 0) }) },
+          { key: "rate", label: p.conversion, value: rate(r.paid.n, r.waiting.n + r.closed.n), sub: fmt(p.conversionHint, { paid: formatNumber(r.paid.n), n: formatNumber(requests) }) },
+          { key: "payouts", label: p.payouts, swatch: "viz-2", value: baht(o.paid.sum), sub: fmt(p.payoutsHint, { n: formatNumber(payouts), pct: rate(o.paid.n, o.out.n + o.failed.n) }) },
+          { key: "fees", label: p.fees, value: baht(o.fee), sub: p.feesHint },
+          {
+            key: "open",
+            label: p.open,
+            value: formatNumber(r.waiting.n + o.out.n),
+            tone: o.failed.n > 0 ? "danger" : undefined,
+            sub: fmt(p.openHint, { a: formatNumber(r.waiting.n), b: formatNumber(o.out.n) }),
+          },
+        ]}
+      />
+      <FlowChart
+        title={fmt(fl.unit, { when: s.range.bucket === "hour" ? db.hourly : db.daily })}
+        points={s.flow}
+        series={[
+          { key: "deposits", label: p.qrSeries, color: "viz-1", area: true, total: s.flow.reduce((a, x) => a + x.deposits, 0) },
+          { key: "withdrawals", label: p.payoutSeries, color: "viz-2", total: s.flow.reduce((a, x) => a + x.withdrawals, 0) },
+        ]}
+        avgLabel={fl.avg7}
+        showAverages={false}
+      />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <ShareCard
+          title={p.requestsTitle}
+          aside={p.requestsAside}
+          parts={[
+            { key: "paid", label: fl.paid, color: "viz-1", ...r.paid },
+            { key: "waiting", label: fl.waiting, color: "viz-4", ...r.waiting },
+            { key: "closed", label: fl.closed, color: "deemph", ...r.closed },
+          ]}
+          countLabel={fl.byCount}
+          amountLabel={fl.byAmount}
+          itemsWord={items}
+        />
+        <ShareCard
+          title={p.payoutsTitle}
+          aside={p.payoutsAside}
+          parts={[
+            { key: "paid", label: fl.paid, color: "viz-2", ...o.paid },
+            { key: "out", label: p.outLabel, color: "viz-1", ...o.out },
+            { key: "failed", label: p.failedLabel, color: "deemph", ...o.failed },
+          ]}
+          countLabel={fl.byCount}
+          amountLabel={fl.byAmount}
+          itemsWord={items}
+          footer={<p className="text-xs text-ink-3">{fmt(fl.payoutsFee, { amount: baht(o.fee) })}</p>}
+        />
+      </div>
+      {s.gateways.length > 1 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-ink">{p.byGateway}</h3>
+          <Table minWidth={640}>
+            <thead>
+              <tr>
+                <Th>{p.colGateway}</Th>
+                <Th align="right">{p.colRequests}</Th>
+                <Th align="right">{p.colPaid}</Th>
+                <Th align="right">{p.colDeposits}</Th>
+                <Th align="right">{p.colPayouts}</Th>
+                <Th align="right">{p.colFees}</Th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {s.gateways.map((g) => {
+                const n = g.requests.paid.n + g.requests.waiting.n + g.requests.closed.n;
+                return (
+                  <tr key={g.id}>
+                    <Td>
+                      <span className="flex items-center gap-2 font-medium">
+                        {g.logo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={g.logo} alt="" width={20} height={20} className="size-5 object-contain" />
+                        ) : null}
+                        {g.name}
+                        {g.sandbox && <Badge tone="warning">{p.sandbox}</Badge>}
+                      </span>
+                    </Td>
+                    <Td align="right">{formatNumber(n)}</Td>
+                    <Td align="right">
+                      {formatNumber(g.requests.paid.n)} <span className="text-ink-3">· {rate(g.requests.paid.n, g.requests.waiting.n + g.requests.closed.n)}</span>
+                    </Td>
+                    <Td align="right">{baht(g.requests.paid.sum)}</Td>
+                    <Td align="right">
+                      {formatNumber(g.payouts.paid.n)} <span className="text-ink-3">· {baht(g.payouts.paid.sum)}</span>
+                    </Td>
+                    <Td align="right">{baht(g.payouts.fee)}</Td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </div>
+      )}
+    </section>
   );
 }
 
