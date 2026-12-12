@@ -338,6 +338,7 @@ export const people: typeof th = {
       "bank.archive": "ဝဘ်ဆိုက် ဘဏ်အကောင့် ဖျက်ခဲ့",
       "bank.adjust": "ဝဘ်ဆိုက် ဘဏ်လက်ကျန် ညှိခဲ့",
       "banklist.update": "ဘဏ်စာရင်း ပြင်ခဲ့",
+      "ticker.update": "ရွေ့လျားစာတန်း ပြင်ခဲ့",
       "gateway.create": "ငွေပေးချေမှုလမ်းကြောင်း ထည့်ခဲ့",
       "gateway.update": "ငွေပေးချေမှုလမ်းကြောင်း ပြင်ခဲ့",
       "gateway.archive": "ငွေပေးချေမှုလမ်းကြောင်း ဖျက်ခဲ့",

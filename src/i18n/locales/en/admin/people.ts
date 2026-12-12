@@ -338,6 +338,7 @@ export const people: typeof th = {
       "bank.archive": "Deleted website bank account",
       "bank.adjust": "Adjusted website bank balance",
       "banklist.update": "Edited the bank list",
+      "ticker.update": "Edited the ticker",
       "gateway.create": "Added payment gateway",
       "gateway.update": "Edited payment gateway",
       "gateway.archive": "Deleted payment gateway",

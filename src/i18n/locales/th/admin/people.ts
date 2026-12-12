@@ -336,6 +336,7 @@ export const people = {
       "bank.archive": "ลบบัญชีธนาคารเว็บ",
       "bank.adjust": "ปรับยอดบัญชีธนาคารเว็บ",
       "banklist.update": "แก้รายชื่อธนาคาร",
+      "ticker.update": "แก้แถบข้อความเลื่อน",
       "gateway.create": "เพิ่มช่องทางชำระเงิน",
       "gateway.update": "แก้ช่องทางชำระเงิน",
       "gateway.archive": "ลบช่องทางชำระเงิน",

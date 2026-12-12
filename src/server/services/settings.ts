@@ -3,6 +3,7 @@ import { DEFAULT_ACTIVITIES } from "@/domain/activities";
 import { DEFAULT_BANK_LIST } from "@/domain/banks";
 import { DEFAULT_POINT_RULE } from "@/domain/points";
 import { DEFAULT_THEME, type ThemeId } from "@/domain/themes";
+import { DEFAULT_TICKER } from "@/domain/ticker";
 import { invalidate, memo } from "@/server/cache";
 import { afterCommit, json, q, run } from "@/server/db";
 import { DEFAULT_REWARDS, DEFAULT_SITE, DEFAULT_WALLET } from "@/server/catalog";
@@ -17,6 +18,8 @@ const DEFAULTS = {
   install: { mode: null as "production" | "staging" | null, at: 0 },
   /** banks members may pick when linking their account, and their order (bank list page) */
   banks: DEFAULT_BANK_LIST,
+  /** the home page's scrolling ticker (ticker page) */
+  ticker: DEFAULT_TICKER,
 };
 
 export type SettingKey = keyof typeof DEFAULTS;

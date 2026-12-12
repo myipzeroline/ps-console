@@ -37,6 +37,7 @@ export const shell: typeof th = {
     lobby: "ဝဘ်ဆိုက်ဂိမ်းများ",
     payments: "ငွေပေးချေမှုလမ်းကြောင်းများ",
     bankList: "ဘဏ်စာရင်း",
+    ticker: "ရွေ့လျားစာတန်း",
   },
   denied: {
     title: "ဤစာမျက်နှာသို့ ဝင်ခွင့်မရှိပါ",

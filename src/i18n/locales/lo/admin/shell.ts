@@ -37,6 +37,7 @@ export const shell: typeof th = {
     lobby: "ເກມໜ້າເວັບ",
     payments: "ຊ່ອງທາງຊຳລະເງິນ",
     bankList: "ລາຍຊື່ທະນາຄານ",
+    ticker: "ແຖບຂໍ້ຄວາມເລື່ອນ",
   },
   denied: {
     title: "ບໍ່ມີສິດເຂົ້າໜ້ານີ້",

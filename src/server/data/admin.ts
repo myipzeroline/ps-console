@@ -4,6 +4,7 @@ import "server-only";
 import { io } from "next/cache";
 import { bankList, maskAccount, maskPhone } from "@/domain/banks";
 import { canPayByHand, canRefund, leftToPay, payoutInFlight } from "@/domain/withdrawals";
+import { tickerNotes } from "@/domain/ticker";
 import { activeGateways } from "@/server/payments/gateways";
 import { payoutGateways } from "@/server/services/payouts";
 import { agentCredit, agentLow } from "@/server/services/agent-credit";
@@ -434,6 +435,15 @@ export async function getAdminLobby() {
   await io();
   const games = await tolerateMissingTable<Awaited<ReturnType<typeof listLobbyGames>> | null>(() => listLobbyGames(), null);
   return { games: games ?? [], ready: games !== null, cdn: cdnReady() };
+}
+
+/** The ticker page: its settings, with the messages as the home page shows them (the old announcement until the first save). */
+export async function getTickerPage() {
+  await requireEmployee("content.manage");
+  await io();
+  const s = await getSettings();
+  const notes = tickerNotes(s.ticker, s.site);
+  return { ticker: { ...s.ticker, notes }, legacy: s.ticker.notes === null && notes.length > 0, now: Date.now() };
 }
 
 export async function getAdminNews() {

@@ -3,6 +3,7 @@
 import { BANKS } from "@/domain/banks";
 import { bankName } from "@/i18n/labels";
 
+import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { formatBaht } from "@/core/rules/money";
 import { useConfirm } from "@/components/admin/confirm";
@@ -13,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n/client";
-import { LOCALE_META, LOCALES, type Locale } from "@/i18n/config";
+import type { Locale } from "@/i18n/config";
 import { fmt } from "@/i18n/format";
 import type { AnyActionResult } from "@/lib/action";
 import type { RewardSettings, SiteSettings, WalletSettings } from "@/server/catalog";
@@ -782,7 +783,6 @@ export function SettingsForm({
   const { t } = useI18n();
   const ct = t.admin.content;
   const st = ct.settings;
-  const [lang, setLang] = useState<Locale>("th");
   const ask = useConfirm();
   const toast = useToast();
   const { pending, run } = useRun();
@@ -804,12 +804,6 @@ export function SettingsForm({
     return changedRows<string>([
       { label: "LINE ID", before: a.site.lineId, after: s.lineId },
       { label: st.phone, before: a.site.phone, after: s.phone },
-      { label: st.announcement, before: a.site.announcement, after: s.announcement },
-      ...LOCALES.filter((l) => l !== "th").map((l) => ({
-        label: `${st.announcement} · ${LOCALE_META[l].native}`,
-        before: a.site.announcementI18n?.[l] ?? "",
-        after: s.announcementI18n?.[l] ?? "",
-      })),
       { label: st.gameAndroid, before: a.site.gameAndroidUrl, after: s.gameAndroidUrl },
       { label: st.gameIos, before: a.site.gameIosUrl, after: s.gameIosUrl },
       { label: st.registration, before: onOff(a.site.registrationOpen), after: onOff(s.registrationOpen) },
@@ -869,23 +863,13 @@ export function SettingsForm({
             <span className="text-xs text-ink-3">{st.phone}</span>
             <input value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} className={box} />
           </label>
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <span className="text-xs text-ink-3">{st.announcement}</span>
-            <LangTabs value={lang} onChange={setLang} label={ct.langTabs} />
-            <input
-              aria-label={st.announcement}
-              value={lang === "th" ? s.announcement : (s.announcementI18n?.[lang] ?? "")}
-              placeholder={lang === "th" ? undefined : s.announcement}
-              onChange={(e) =>
-                lang === "th"
-                  ? setS({ ...s, announcement: e.target.value })
-                  : setS({ ...s, announcementI18n: { ...s.announcementI18n, [lang]: e.target.value } })
-              }
-              maxLength={200}
-              className={box}
-            />
-            {lang !== "th" && <p className="text-xs text-ink-3">{ct.langHint}</p>}
-          </div>
+          {/* The home-page announcement lives on the ticker page now (several, with times). */}
+          <p className="text-xs text-ink-3 sm:col-span-2">
+            {st.announcementMoved}{" "}
+            <Link href="/ticker" className="font-medium text-brand underline-offset-2 hover:underline">
+              {st.announcementLink}
+            </Link>
+          </p>
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-xs text-ink-3">{st.gameAndroid}</span>
             <input type="url" inputMode="url" value={s.gameAndroidUrl} placeholder="https://" onChange={(e) => setS({ ...s, gameAndroidUrl: e.target.value })} maxLength={300} className={box} />

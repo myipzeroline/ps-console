@@ -37,6 +37,7 @@ export const shell: typeof th = {
     lobby: "Lobby games",
     payments: "Payment gateways",
     bankList: "Bank list",
+    ticker: "Ticker",
   },
   denied: {
     title: "No access to this page",

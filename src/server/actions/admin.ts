@@ -46,6 +46,7 @@ import { lobbyGameProblem } from "@/domain/lobby";
 import { deleteLobbyGame, moveLobbyGame, saveLobbyGame, setLobbyGameImage } from "@/server/services/lobby";
 import type { GatewayInput } from "@/domain/payment-gateways";
 import { moveBank, switchBank, type BankListError } from "@/server/services/bank-list";
+import { saveTicker } from "@/server/services/ticker";
 import { sendWithdrawalToGateway } from "@/server/services/payouts";
 import { agentCovers, agentCredit, agentLow } from "@/server/services/agent-credit";
 import { archiveGateway, checkGateway, renewGatewayToken, saveGateway, setGatewayLogo, type GatewaySaveError } from "@/server/services/payment-gateways";
@@ -353,6 +354,16 @@ export async function moveBankAction(code: string, dir: -1 | 1): Promise<ActionR
   if ("refusal" in g) return g.refusal;
   const r = await moveBank(String(code ?? ""), dir === -1 ? -1 : 1, { id: g.viewer.id, ip: g.ip });
   return r.ok ? done(g.e.admin.bankListSaved) : { ok: false, error: bankListMessage(g.e, r.error) };
+}
+
+/* ---------- home-page ticker ---------- */
+
+export async function saveTickerAction(input: unknown): Promise<ActionResult> {
+  const g = await gate("content.manage");
+  if ("refusal" in g) return g.refusal;
+  const r = await saveTicker(input, { id: g.viewer.id, ip: g.ip });
+  if (r.ok) return done(g.e.admin.tickerSaved);
+  return { ok: false, error: fmt(r.error === "noteEmpty" ? g.e.admin.tickerNoteEmpty : g.e.admin.tickerNoteRange, { n: r.note }) };
 }
 
 /* ---------- payment gateways ---------- */

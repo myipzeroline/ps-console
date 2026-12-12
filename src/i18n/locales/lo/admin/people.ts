@@ -337,6 +337,7 @@ export const people: typeof th = {
       "bank.archive": "ລຶບບັນຊີທະນາຄານຂອງເວັບ",
       "bank.adjust": "ປັບຍອດບັນຊີທະນາຄານຂອງເວັບ",
       "banklist.update": "ແກ້ລາຍຊື່ທະນາຄານ",
+      "ticker.update": "ແກ້ແຖບຂໍ້ຄວາມເລື່ອນ",
       "gateway.create": "ເພີ່ມຊ່ອງທາງຊຳລະເງິນ",
       "gateway.update": "ແກ້ຊ່ອງທາງຊຳລະເງິນ",
       "gateway.archive": "ລຶບຊ່ອງທາງຊຳລະເງິນ",

@@ -36,6 +36,7 @@ export const shell = {
     lobby: "เกมหน้าเว็บ",
     payments: "ช่องทางชำระเงิน",
     bankList: "รายชื่อธนาคาร",
+    ticker: "แถบข้อความเลื่อน",
   },
   denied: {
     title: "ไม่มีสิทธิ์เข้าหน้านี้",

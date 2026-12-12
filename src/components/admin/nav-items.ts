@@ -15,6 +15,7 @@ import {
   MessageSquareText,
   LayoutDashboard,
   LayoutGrid,
+  Megaphone,
   Newspaper,
   Palette,
   QrCode,
@@ -46,6 +47,7 @@ type ItemKey =
   | "activities"
   | "banners"
   | "news"
+  | "ticker"
   | "theme"
   | "branding"
   | "settings"
@@ -95,6 +97,7 @@ export const NAV_GROUPS: { key: "overview" | "finance" | "games" | "members" | "
       { href: "/promotions", key: "promotions", icon: Gift, need: "promotions.manage" },
       { href: "/activities", key: "activities", icon: Sparkles, need: "promotions.manage" },
       { href: "/banners", key: "banners", icon: Images, need: "content.manage" },
+      { href: "/ticker", key: "ticker", icon: Megaphone, need: "content.manage" },
       { href: "/news", key: "news", icon: Newspaper, need: "content.manage" },
     ],
   },
