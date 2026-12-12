@@ -205,25 +205,21 @@ function ImageSlot({ slot, file, siteLogo }: { slot: BrandSlot; file: string | n
         <p className="text-sm font-semibold">{bd.slots[slot]}</p>
         <p className="text-xs text-ink-3">{bd.hints[slot]}</p>
       </div>
-      <div className={`grid h-28 place-items-center rounded-control p-3 ${slot === "adminLogo" ? "bg-ink text-on-deep-2" : "bg-panel text-ink-3"}`}>
-        {file || siteLogo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageSrc(file ?? siteLogo, 640) ?? ""} alt={bd.slots[slot]} className="max-h-full max-w-full object-contain" />
-        ) : (
-          // Nothing uploaded: show the picture the sites use instead, so staff see what is live
-          <figure className="flex size-full flex-col items-center justify-center gap-1.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={BUILT_IN[slot]} alt={bd.slots[slot]} className="min-h-0 max-w-full flex-1 object-contain" />
-            <figcaption className="text-xs">{bd.builtIn}</figcaption>
-          </figure>
-        )}
+      {/* The picture is laid over a box of fixed height and fitted inside it, whatever its own size. */}
+      <div className={`relative overflow-hidden rounded-control ${slot === "icon" || slot === "share" ? "h-40" : "h-28"} ${slot === "adminLogo" ? "bg-ink" : "bg-panel"}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={file || siteLogo ? (imageSrc(file ?? siteLogo, 640) ?? "") : BUILT_IN[slot]}
+          alt={bd.slots[slot]}
+          className="absolute inset-0 size-full object-contain p-3"
+        />
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" loading={pending} onClick={() => input.current?.click()}>
           <ImageUp className="size-4" aria-hidden="true" />
           {bd.upload}
         </Button>
-        {file && (
+        {file ? (
           <Button
             variant="dangerGhost"
             size="sm"
@@ -236,6 +232,9 @@ function ImageSlot({ slot, file, siteLogo }: { slot: BrandSlot; file: string | n
             <RotateCcw className="size-4" aria-hidden="true" />
             {bd.reset}
           </Button>
+        ) : (
+          // Nothing uploaded: the sites show the built-in picture above, so staff see what is live
+          !siteLogo && <span className="rounded-full bg-panel px-2.5 py-1 text-xs text-ink-3">{bd.builtIn}</span>
         )}
         <input
           ref={input}
