@@ -6,6 +6,7 @@ import { gameSecretReady } from "@/server/game-secret";
 import { gatewayById } from "@/server/payments/gateways";
 import { isSandboxKey, parseTesters, providerOf, type CheckResult, type ProviderId } from "@/server/payments/providers";
 import { openGatewaySecret, sealGatewaySecret } from "@/server/payments/secret";
+import { removeImage } from "@/server/uploads";
 import { audit, changes } from "./audit";
 
 /** Staff manage payment gateways here. Keys go in sealed and never come back out (only the last 4 characters of the API key). */
@@ -142,6 +143,16 @@ export async function archiveGateway(id: number, actor: Actor, now = Date.now())
   const changed = (await run("UPDATE payment_gateways SET archived_at = ?, active = 0, updated_at = ? WHERE id = ? AND archived_at IS NULL", now, now, id)).changes;
   if (!changed) return { ok: false, error: "notFound" };
   await audit(actor.id, "gateway.archive", `gateway:${id}`, undefined, now, actor.ip);
+  return { ok: true };
+}
+
+/** Set (or with null, clear back to the provider's own) a gateway's logo; the old upload is deleted. */
+export async function setGatewayLogo(id: number, logo: string | null, actor: Actor, now = Date.now()): Promise<{ ok: true } | { ok: false; error: "notFound" }> {
+  const old = await q1<{ logo: string | null }>("SELECT logo FROM payment_gateways WHERE id = ? AND archived_at IS NULL", id);
+  if (!old) return { ok: false, error: "notFound" };
+  await run("UPDATE payment_gateways SET logo = ?, updated_at = ? WHERE id = ?", logo, now, id);
+  if (old.logo && old.logo !== logo) await removeImage(old.logo);
+  await audit(actor.id, "gateway.logo", `gateway:${id}`, { after: { logo: logo ? "uploaded" : "built-in" } }, now, actor.ip);
   return { ok: true };
 }
 

@@ -18,6 +18,7 @@ import { bankName } from "@/i18n/labels";
 import { getI18n, titled } from "@/i18n/rsc";
 import { cn } from "@/lib/cn";
 import { getMember } from "@/server/data/admin";
+import { BankLogo } from "@/components/admin/bank-logo";
 
 export const generateMetadata = () => titled((t) => t.admin.people.member.title);
 
@@ -233,7 +234,12 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
               {mb.title}
             </h2>
             <dl className="divide-y divide-line">
-              <InfoRow label={mc.bank}>{bankName(user.bank_code, d)}</InfoRow>
+              <InfoRow label={mc.bank}>
+                <span className="inline-flex items-center gap-2">
+                  <BankLogo code={user.bank_code} size={20} />
+                  {bankName(user.bank_code, d)}
+                </span>
+              </InfoRow>
               <InfoRow label={mc.account}>
                 <span className="tnum tracking-[0.04em]">{user.bank_account ?? "-"}</span>
               </InfoRow>

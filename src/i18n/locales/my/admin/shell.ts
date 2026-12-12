@@ -5,6 +5,7 @@ export const shell: typeof th = {
   titleTemplate: "%s · {brand} နောက်ကွယ်စီမံမှု",
   menuLabel: "နောက်ကွယ်စီမံမှု မီနူး",
   pendingBadge: "{n} ခု စောင့်ဆိုင်းဆဲ",
+  alerts: { newDeposits: "ငွေသွင်းမှုအသစ် {n} ခု", newWithdrawals: "ငွေထုတ်မှုအသစ် {n} ခု", agentLow: "pussy888 အေးဂျင့် ခရက်ဒစ် {left} သာ ကျန်တော့သည်" },
   viewSite: "ဝဘ်ဆိုက် ကြည့်မည်",
   logout: "ထွက်မည်",
   staff: "ဝန်ထမ်း",
@@ -35,6 +36,7 @@ export const shell: typeof th = {
     security: "အကောင့် လုံခြုံရေး",
     lobby: "ဝဘ်ဆိုက်ဂိမ်းများ",
     payments: "ငွေပေးချေမှုလမ်းကြောင်းများ",
+    bankList: "ဘဏ်စာရင်း",
   },
   denied: {
     title: "ဤစာမျက်နှာသို့ ဝင်ခွင့်မရှိပါ",

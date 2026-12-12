@@ -4,6 +4,7 @@ import {
   Ban,
   Banknote,
   BarChart3,
+  Building2,
   Gamepad2,
   ArrowLeftRight,
   Share2,
@@ -39,6 +40,7 @@ type ItemKey =
   | "transactions"
   | "referrals"
   | "banks"
+  | "bankList"
   | "payments"
   | "promotions"
   | "activities"
@@ -66,6 +68,7 @@ export const NAV_GROUPS: { key: "overview" | "finance" | "games" | "members" | "
     items: [
       { href: "/finance", key: "finance", icon: Banknote, need: "finance.view", badge: "finance" },
       { href: "/banks", key: "banks", icon: Landmark, need: "banks.view" },
+      { href: "/bank-list", key: "bankList", icon: Building2, need: "banks.view" },
       { href: "/payments", key: "payments", icon: QrCode, need: "banks.view" },
       { href: "/transactions", key: "transactions", icon: ArrowLeftRight, need: "finance.view" },
     ],

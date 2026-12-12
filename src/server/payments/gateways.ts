@@ -26,6 +26,8 @@ export type Gateway = {
   min: number;
   max: number;
   active: boolean;
+  /** an uploaded logo (image reference); null: the provider's own */
+  logo: string | null;
   /** null when the keys are missing or cannot be opened (another GAME_SECRET_KEY) */
   creds: GatewayCreds | null;
 };
@@ -42,9 +44,20 @@ type Row = {
   min_amount: number;
   max_amount: number;
   active: number;
+  logo: string | null;
 };
 
-const COLUMNS = "id, provider, name, mode, api_key, api_secret, callback_token, testers, min_amount, max_amount, active";
+const COLUMNS = "id, provider, name, mode, api_key, api_secret, callback_token, testers, min_amount, max_amount, active, logo";
+
+/** Read with the logo column, or without it on a database before the back office's migration 18. */
+async function withColumns<T>(read: (columns: string) => Promise<T>): Promise<T> {
+  try {
+    return await read(COLUMNS);
+  } catch (error) {
+    if ((error as { errno?: number }).errno !== 1054) throw error;
+    return read(COLUMNS.replace(", logo", ", NULL AS logo"));
+  }
+}
 
 function toGateway(r: Row): Gateway | null {
   if (!isProviderId(r.provider)) return null;
@@ -60,28 +73,37 @@ function toGateway(r: Row): Gateway | null {
     min: Number(r.min_amount),
     max: Number(r.max_amount),
     active: Number(r.active) === 1,
+    logo: r.logo || null,
     creds: apiKey && secret ? { apiKey, secret } : null,
   };
 }
 
 /** Any gateway, archived ones too (their deposits still need checking). */
 export async function gatewayById(id: number): Promise<Gateway | null> {
-  const r = await q1<Row>(`SELECT ${COLUMNS} FROM payment_gateways WHERE id = ?`, id);
+  const r = await withColumns((cols) => q1<Row>(`SELECT ${cols} FROM payment_gateways WHERE id = ?`, id));
   return r ? toGateway(r) : null;
 }
 
 /** The gateway a callback address belongs to. Switched-off gateways still answer: their open payins can still be paid. */
 export async function gatewayByToken(provider: string, token: string): Promise<Gateway | null> {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
-  const r = await q1<Row>(`SELECT ${COLUMNS} FROM payment_gateways WHERE provider = ? AND callback_token = ? AND archived_at IS NULL`, provider, token);
+  const r = await withColumns((cols) => q1<Row>(`SELECT ${cols} FROM payment_gateways WHERE provider = ? AND callback_token = ? AND archived_at IS NULL`, provider, token));
   return r ? toGateway(r) : null;
 }
 
-/** Gateways this member may pay through, first choice first: live ones for everyone, sandbox ones for listed testers only. */
-export async function gatewaysForMember(phone: string | null): Promise<Gateway[]> {
-  const rows = await q<Row>(`SELECT ${COLUMNS} FROM payment_gateways WHERE active = 1 AND archived_at IS NULL ORDER BY sort, id`);
+/** Switched-on gateways whose keys can be opened, first choice first. */
+export async function activeGateways(): Promise<Gateway[]> {
+  const rows = await withColumns((cols) => q<Row>(`SELECT ${cols} FROM payment_gateways WHERE active = 1 AND archived_at IS NULL ORDER BY sort, id`));
+  return rows.map(toGateway).filter((g): g is Gateway => !!g?.creds);
+}
+
+/** Whether this member may use the gateway: live ones serve everyone, sandbox ones only listed testers. */
+export function servesMember(g: Gateway, phone: string | null): boolean {
   const digits = (phone ?? "").replace(/\D/g, "");
-  return rows
-    .map(toGateway)
-    .filter((g): g is Gateway => !!g?.creds && (g.mode === "live" || (digits !== "" && g.testers.includes(digits))));
+  return g.mode === "live" || (digits !== "" && g.testers.includes(digits));
+}
+
+/** Gateways this member may pay through, first choice first. */
+export async function gatewaysForMember(phone: string | null): Promise<Gateway[]> {
+  return (await activeGateways()).filter((g) => servesMember(g, phone));
 }

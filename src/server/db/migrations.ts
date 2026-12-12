@@ -418,6 +418,32 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_gateway_check (method, gateway_checked_at)",
     ],
   },
+  {
+    version: 18,
+    name: "payment gateway logos and payouts",
+    statements: [
+      // An uploaded logo (image reference); empty: the provider's built-in one.
+      "ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS logo VARCHAR(255) NULL",
+      // How each withdrawal was paid: by a gateway payout (its reference, status, what it delivered) or by
+      // staff by hand (their slip, the bank's reference, the address they approved from).
+      `ALTER TABLE withdrawals
+        ADD COLUMN IF NOT EXISTS payout_method ENUM('manual','gateway') NULL,
+        ADD COLUMN IF NOT EXISTS payout_gateway_id INT NULL,
+        ADD COLUMN IF NOT EXISTS payout_ref VARCHAR(80) NULL,
+        ADD COLUMN IF NOT EXISTS payout_txn_id VARCHAR(64) NULL,
+        ADD COLUMN IF NOT EXISTS payout_status VARCHAR(20) NULL,
+        ADD COLUMN IF NOT EXISTS payout_by INT NULL,
+        ADD COLUMN IF NOT EXISTS payout_at BIGINT NULL,
+        ADD COLUMN IF NOT EXISTS payout_checked_at BIGINT NULL,
+        ADD COLUMN IF NOT EXISTS payout_paid BIGINT NULL,
+        ADD COLUMN IF NOT EXISTS payout_fee BIGINT NULL,
+        ADD COLUMN IF NOT EXISTS slip VARCHAR(80) NULL,
+        ADD COLUMN IF NOT EXISTS transfer_ref VARCHAR(64) NULL,
+        ADD COLUMN IF NOT EXISTS reviewed_ip VARCHAR(45) NULL`,
+      "ALTER TABLE withdrawals ADD UNIQUE KEY IF NOT EXISTS withdrawals_payout_ref (payout_ref)",
+      "ALTER TABLE withdrawals ADD KEY IF NOT EXISTS withdrawals_payout (payout_status, payout_checked_at)",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */

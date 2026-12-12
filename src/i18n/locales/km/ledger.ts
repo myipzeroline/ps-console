@@ -31,5 +31,11 @@ export const ledger: typeof th = {
     uob: { name: "UOB Thailand", short: "UOB" },
     lhb: { name: "Land and Houses Bank", short: "LH Bank" },
     ghb: { name: "Government Housing Bank", short: "GHB" },
+    icbc: { name: "ICBC (Thai)", short: "ICBC" },
+    tisco: { name: "TISCO Bank", short: "TISCO" },
+    ibank: { name: "Islamic Bank of Thailand", short: "iBank" },
+    tcrb: { name: "Thai Credit Bank", short: "Thai Credit" },
+    citi: { name: "Citibank", short: "Citi" },
+    hsbc: { name: "HSBC", short: "HSBC" },
   } as Record<string, { name: string; short: string }>,
 };

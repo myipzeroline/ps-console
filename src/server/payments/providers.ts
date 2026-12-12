@@ -55,12 +55,44 @@ export type CreateOutcome =
   | { ok: false; reason: "active"; payin: Payin }
   | { ok: false; reason: "rejected" | "unknown"; code: string; message: string };
 
+/** What a payout means for its withdrawal. "partial": part delivered (the rest is back with us); "late": expired, may still turn paid. */
+export type PayoutState = "open" | "paid" | "partial" | "failed" | "reversed" | "late";
+
+export type Payout = {
+  txnId: string;
+  /** our reference (withdrawals.payout_ref) */
+  ref: string;
+  status: string;
+  state: PayoutState;
+  /** asked for, satang; -1 when the gateway did not say */
+  amount: number;
+  /** delivered so far, satang (null until known) */
+  paid: number | null;
+  fee: number | null;
+  currency: string;
+  sandbox: boolean;
+};
+
+export type PayoutRequest = {
+  ref: string;
+  /** satang */
+  amount: number;
+  /** the member's own bank account, as recorded on the withdrawal */
+  payee: { bankCode: string; account: string; name: string };
+  customerKey: string;
+};
+
+/** "rejected": refused for good, nothing will be paid. "unknown": the payout may exist: look it up by reference first. */
+export type PayoutOutcome = { ok: true; payout: Payout } | { ok: false; reason: "rejected" | "unknown"; code: string; message: string };
+
 export type Callback = { txnId: string; status: string; ref: string | null; kind: string | null; sandbox: boolean };
 
 export type CheckResult = { ok: true; org: string; min: number | null; max: number | null } | { ok: false; code: string; message: string };
 
 export interface Provider {
   label: string;
+  /** built-in logo file (member site public/gateways/, back office public/static/gateways/), used until staff upload one */
+  logo: string;
   isSandboxKey(apiKey: string): boolean;
   /** amounts (satang) the gateway accepts at all */
   amountOk(amount: number): boolean;
@@ -76,6 +108,12 @@ export interface Provider {
   readCallback(body: unknown, headers: Headers): Callback | null;
   /** keys work; organization name and the deposit range in satang */
   check(c: GatewayCreds): Promise<CheckResult>;
+  /** amounts (satang) the gateway pays out at all */
+  payoutAmountOk(amount: number): boolean;
+  /** the withdrawal range (satang) the gateway pays out */
+  payoutLimits: { min: number; max: number };
+  createPayout(c: GatewayCreds, r: PayoutRequest): Promise<PayoutOutcome>;
+  getPayout(c: GatewayCreds, by: { txnId: string | null; ref: string }): Promise<{ ok: true; payout: Payout | null } | { ok: false; code: string; message: string }>;
 }
 
 const PROVIDERS: Record<ProviderId, Provider> = { zerogatepay };

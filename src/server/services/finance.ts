@@ -7,6 +7,7 @@ import { audit } from "./audit";
 import { bankMove, payoutAccounts } from "./banks";
 import { move } from "./wallet";
 import { awardPoints } from "./points";
+import { canPayByHand, canRefund, leftToPay } from "@/domain/withdrawals";
 
 export interface ReceivingAccount {
   bank: string;
@@ -186,6 +187,20 @@ export interface WithdrawalRow {
   created_at: number;
   reviewed_at: number | null;
   reviewed_by: number | null;
+  /** migration 18: how it was paid, and the trail (see services/payouts.ts) */
+  payout_method?: "manual" | "gateway" | null;
+  payout_gateway_id?: number | null;
+  payout_ref?: string | null;
+  payout_txn_id?: string | null;
+  payout_status?: string | null;
+  payout_by?: number | null;
+  payout_at?: number | null;
+  payout_paid?: number | null;
+  payout_fee?: number | null;
+  /** staff's transfer slip (image reference) and the bank's reference number, for payments by hand */
+  slip?: string | null;
+  transfer_ref?: string | null;
+  reviewed_ip?: string | null;
 }
 
 /**
@@ -198,17 +213,35 @@ export async function approveWithdrawal(
   now = Date.now(),
   ip: string | null = null,
   paidFromId: number | null = null,
+  proof: { slip: string | null; transferRef: string } = { slip: null, transferRef: "" },
 ): Promise<{ ok: true } | Fail> {
   const e = await errorsT();
   const accounts = await payoutAccounts();
   if (accounts.length > 0 && paidFromId === null) return { ok: false, error: e.admin.payFromRequired };
   if (paidFromId !== null && !accounts.some((a) => a.id === paidFromId)) return { ok: false, error: e.admin.payFromInvalid };
+  // Paying by hand leaves a trail staff cannot edit later: the bank's slip and its reference number.
+  const transferRef = proof.transferRef.trim().replace(/\s+/g, " ");
+  if (!proof.slip) return { ok: false, error: e.admin.withdrawSlipRequired };
+  if (transferRef.length < 4 || transferRef.length > 64) return { ok: false, error: e.admin.withdrawRefRequired };
   return tx(async () => {
     const w = await q1<WithdrawalRow>("SELECT * FROM withdrawals WHERE id = ? FOR UPDATE", id);
     if (!w || w.status !== "pending") return { ok: false as const, error: e.wallet.alreadyProcessed };
-    await run("UPDATE withdrawals SET status = 'approved', reviewed_at = ?, reviewed_by = ?, paid_from_id = ? WHERE id = ?", now, actorId, paidFromId, id);
-    if (paidFromId !== null) await bankMove(paidFromId, -w.amount, "withdrawal", `WD${String(id).padStart(6, "0")}`, null, actorId, now);
-    await audit(actorId, "withdraw.approve", `withdrawal:${id}`, { amount: w.amount, paidFrom: paidFromId }, now, ip);
+    // While a gateway payout is out, the money may still move: paying by hand now could pay twice.
+    if (!canPayByHand({ status: w.status, payout_status: w.payout_status ?? null, payout_at: w.payout_at ?? null }, now)) return { ok: false as const, error: e.admin.payoutInFlight };
+    const owed = leftToPay({ amount: w.amount, payout_status: w.payout_status ?? null, payout_paid: w.payout_paid ?? null });
+    await run(
+      `UPDATE withdrawals SET status = 'approved', reviewed_at = ?, reviewed_by = ?, paid_from_id = ?, payout_method = 'manual',
+         slip = ?, transfer_ref = ?, reviewed_ip = ? WHERE id = ?`,
+      now,
+      actorId,
+      paidFromId,
+      proof.slip,
+      transferRef,
+      ip?.slice(0, 45) ?? null,
+      id,
+    );
+    if (paidFromId !== null) await bankMove(paidFromId, -owed, "withdrawal", `WD${String(id).padStart(6, "0")}`, null, actorId, now);
+    await audit(actorId, "withdraw.approve", `withdrawal:${id}`, { amount: w.amount, paidByHand: owed, paidFrom: paidFromId, transferRef, slip: proof.slip }, now, ip);
     return { ok: true as const };
   });
 }
@@ -218,6 +251,10 @@ export async function rejectWithdrawal(id: number, actorId: number, note: string
   return tx(async () => {
     const w = await q1<WithdrawalRow>("SELECT * FROM withdrawals WHERE id = ? FOR UPDATE", id);
     if (!w || w.status !== "pending") return { ok: false as const, error: e.wallet.alreadyProcessed };
+    // A payout still out, or part already delivered: refunding would pay the member twice.
+    if (!canRefund({ status: w.status, payout_status: w.payout_status ?? null, payout_at: w.payout_at ?? null }, now)) {
+      return { ok: false as const, error: w.payout_status === "partial_success" ? e.admin.payoutPartial : e.admin.payoutInFlight };
+    }
     await run(
       "UPDATE withdrawals SET status = 'rejected', note = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?",
       note.slice(0, 255) || null,

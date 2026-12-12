@@ -1,7 +1,7 @@
 "use client";
 
-import { Copy, PlugZap } from "lucide-react";
-import { useState, useTransition } from "react";
+import { Copy, ImageUp, PlugZap } from "lucide-react";
+import { useId, useState, useTransition } from "react";
 import { useConfirm } from "@/components/admin/confirm";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -9,7 +9,7 @@ import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import type { AnyActionResult } from "@/lib/action";
 import type { GatewayView } from "@/server/data/payments";
-import { archiveGatewayAction, checkGatewayAction, renewGatewayTokenAction, saveGatewayAction } from "@/server/actions/admin";
+import { archiveGatewayAction, checkGatewayAction, renewGatewayTokenAction, saveGatewayAction, setGatewayLogoAction } from "@/server/actions/admin";
 
 const box = "h-10 rounded-control border border-line-strong bg-surface px-3";
 
@@ -273,6 +273,41 @@ export function GatewayTools({ gateway, providers }: { gateway: GatewayView; pro
         </Button>
       </div>
       {editing && <GatewayForm gateway={gateway} providers={providers} onDone={() => setEditing(false)} />}
+    </div>
+  );
+}
+
+/** The logo members see beside QR on the deposit tab: upload another, or go back to the provider's own. */
+export function GatewayLogoTools({ gateway }: { gateway: GatewayView }) {
+  const p = useI18n().t.admin.content.payments;
+  const { pending, run } = useRun();
+  const inputId = useId();
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor={inputId} className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 font-medium hover:bg-panel ${pending ? "pointer-events-none opacity-60" : ""}`}>
+        <ImageUp className="size-4" aria-hidden="true" />
+        {p.changeLogo}
+      </label>
+      <input
+        id={inputId}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          const form = new FormData();
+          form.set("logo", file);
+          run(() => setGatewayLogoAction(gateway.id, form));
+        }}
+      />
+      {gateway.customLogo && (
+        <Button size="sm" variant="ghost" loading={pending} onClick={() => run(() => setGatewayLogoAction(gateway.id, null))}>
+          {p.defaultLogo}
+        </Button>
+      )}
+      <span className="text-xs text-ink-3">{p.logoHint}</span>
     </div>
   );
 }

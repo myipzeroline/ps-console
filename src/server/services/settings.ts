@@ -1,5 +1,6 @@
 import "server-only";
 import { DEFAULT_ACTIVITIES } from "@/domain/activities";
+import { DEFAULT_BANK_LIST } from "@/domain/banks";
 import { DEFAULT_POINT_RULE } from "@/domain/points";
 import { DEFAULT_THEME, type ThemeId } from "@/domain/themes";
 import { invalidate, memo } from "@/server/cache";
@@ -14,6 +15,8 @@ const DEFAULTS = {
   activities: DEFAULT_ACTIVITIES,
   theme: { id: DEFAULT_THEME as ThemeId },
   install: { mode: null as "production" | "staging" | null, at: 0 },
+  /** banks members may pick when linking their account, and their order (bank list page) */
+  banks: DEFAULT_BANK_LIST,
 };
 
 export type SettingKey = keyof typeof DEFAULTS;

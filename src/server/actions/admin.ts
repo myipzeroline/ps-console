@@ -28,7 +28,7 @@ import { hashPassword, type Employee } from "@/server/services/employee-auth";
 import { revokeAllMemberSessions } from "@/server/services/member-sessions";
 import { deleteBanner, moveBanner, saveBanner, setBannerImage } from "@/server/services/banners";
 import { adjustBankAccount, archiveBankAccount, saveBankAccount, type BankAccountInput, type BankError } from "@/server/services/banks";
-import { approveDeposit, approveWithdrawal, rejectDeposit, rejectWithdrawal } from "@/server/services/finance";
+import { approveDeposit, approveWithdrawal, pendingCounts, rejectDeposit, rejectWithdrawal } from "@/server/services/finance";
 import { closeMember, reopenMember, updateMember, type MemberEdit, type MemberEditError } from "@/server/services/members";
 import { limitLocal } from "@/server/services/ratelimit";
 import { saveActivity } from "@/server/services/activity-settings";
@@ -45,7 +45,10 @@ import { gameStep, pussy888Ready } from "@/server/pussy888";
 import { lobbyGameProblem } from "@/domain/lobby";
 import { deleteLobbyGame, moveLobbyGame, saveLobbyGame, setLobbyGameImage } from "@/server/services/lobby";
 import type { GatewayInput } from "@/domain/payment-gateways";
-import { archiveGateway, checkGateway, renewGatewayToken, saveGateway, type GatewaySaveError } from "@/server/services/payment-gateways";
+import { moveBank, switchBank, type BankListError } from "@/server/services/bank-list";
+import { sendWithdrawalToGateway } from "@/server/services/payouts";
+import { agentCovers, agentCredit, agentLow } from "@/server/services/agent-credit";
+import { archiveGateway, checkGateway, renewGatewayToken, saveGateway, setGatewayLogo, type GatewaySaveError } from "@/server/services/payment-gateways";
 
 const done = (message: string): ActionResult => {
   refresh();
@@ -93,6 +96,11 @@ export async function adjustBalanceAction(userId: number, amountBaht: number, no
   const limit = adjustLimitError(amount, wallet);
   if (limit === "zero") return { ok: false, error: g.e.admin.adjustAmount };
   if (limit) return { ok: false, error: fmt(g.e.admin.adjustLimit, { min: formatBaht(wallet.adjustMin), max: formatBaht(wallet.adjustMax) }) };
+  if (amount > 0) {
+    // Credit added here goes on into the game from the agent's credit: only when the agent has it.
+    const short = await agentShort(amount, g.e);
+    if (short) return { ok: false, error: short };
+  }
   const reason = String(note ?? "")
     .trim()
     .slice(0, 120);
@@ -311,6 +319,42 @@ export async function adjustBankAccountAction(id: number, amountBaht: number, re
     : { ok: false, error: bankMessage(g.e, r.error) };
 }
 
+/* ---------- staff alerts ---------- */
+
+/**
+ * What the back office's alert poller asks every 15 seconds: requests waiting for staff and the agent's
+ * credit. The poller is only mounted for staff who can open the finance page.
+ */
+export async function staffAlertsAction(): Promise<{ ok: true; deposits: number; withdrawals: number; agent: number | null; agentLow: boolean } | { ok: false }> {
+  const g = await gate("finance.view");
+  if ("refusal" in g) return { ok: false };
+  const [counts, waiting, agent] = await Promise.all([
+    pendingCounts(),
+    q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM deposits WHERE status = 'pending'"),
+    agentCredit().catch(() => null),
+  ]);
+  return { ok: true, ...counts, agent, agentLow: agent !== null && agentLow(agent, Number(waiting?.s ?? 0)) };
+}
+
+/* ---------- bank list ---------- */
+
+const bankListMessage = (e: Dict["errors"], error: BankListError) => (error === "lastOne" ? e.admin.bankListLastOne : e.admin.bankListUnknown);
+
+/** Let members pick this bank when they link their account (or stop offering it). */
+export async function setBankOnAction(code: string, on: boolean): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  const r = await switchBank(String(code ?? ""), on === true, { id: g.viewer.id, ip: g.ip });
+  return r.ok ? done(g.e.admin.bankListSaved) : { ok: false, error: bankListMessage(g.e, r.error) };
+}
+
+export async function moveBankAction(code: string, dir: -1 | 1): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  const r = await moveBank(String(code ?? ""), dir === -1 ? -1 : 1, { id: g.viewer.id, ip: g.ip });
+  return r.ok ? done(g.e.admin.bankListSaved) : { ok: false, error: bankListMessage(g.e, r.error) };
+}
+
 /* ---------- payment gateways ---------- */
 
 const gatewayMessage = (e: Dict["errors"], error: GatewaySaveError): string =>
@@ -373,6 +417,27 @@ export async function archiveGatewayAction(id: number): Promise<ActionResult> {
   return r.ok ? done(g.e.admin.gatewayArchived) : { ok: false, error: g.e.admin.gatewayNotFound };
 }
 
+/** Upload a logo for a gateway (null: back to the provider's own). Members see it on the deposit tab. */
+export async function setGatewayLogoAction(id: number, formData: FormData | null): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id)) return { ok: false, error: g.e.admin.gatewayNotFound };
+  let logo: string | null = null;
+  if (formData) {
+    const file = formData.get("logo");
+    if (!(file instanceof File) || file.size === 0) return { ok: false, error: g.e.upload.empty };
+    const saved = await saveImage(new Uint8Array(await file.arrayBuffer()), `gateway-${id}`, { kind: "banner", ownerId: g.viewer.id, profile: "gatewayLogo" });
+    if (!saved.ok) return { ok: false, error: saved.error };
+    logo = saved.name;
+  }
+  const r = await setGatewayLogo(id, logo, { id: g.viewer.id, ip: g.ip });
+  if (!r.ok) {
+    if (logo) await removeImage(logo);
+    return { ok: false, error: g.e.admin.gatewayNotFound };
+  }
+  return done(logo ? g.e.admin.gatewayLogoSaved : g.e.admin.gatewayLogoRemoved);
+}
+
 /** Try the stored keys against the gateway (no money moves); the page shows the answer afterwards too. */
 export async function checkGatewayAction(id: number): Promise<ActionResult> {
   const g = await gate("banks.manage");
@@ -412,16 +477,68 @@ async function intoGame(userId: number, e: Dict["errors"], g: { viewer: Employee
 
 const withGame = (message: string, game: string) => (game ? `${message} ${game}` : message);
 
+/** Refusal text when the pussy888 agent cannot cover `need` going into a member's game, else null. */
+async function agentShort(need: number, e: Dict["errors"]): Promise<string | null> {
+  const cover = await agentCovers(need);
+  if (cover.ok) return null;
+  return cover.reason === "short" ? fmt(e.admin.agentCreditShort, { left: formatBaht(cover.left), need: formatBaht(need) }) : e.admin.agentCreditUnknown;
+}
+
 export async function reviewDepositAction(id: number, approve: boolean, note = ""): Promise<ActionResult> {
   const g = await gate("finance.deposit");
   if ("refusal" in g) return g.refusal;
   if (!isId(id)) return { ok: false, error: g.e.admin.itemNotFound };
+  if (approve) {
+    // The deposit and its promotion bonus go into the game from the agent's credit: check it first.
+    const d = await q1<{ amount: number; promotion_id: number | null }>("SELECT amount, promotion_id FROM deposits WHERE id = ?", id);
+    if (d) {
+      const p = d.promotion_id ? await q1<{ bonus_percent: number; max_bonus: number }>("SELECT bonus_percent, max_bonus FROM promotions WHERE id = ?", d.promotion_id) : null;
+      const raw = p ? Math.floor((Number(d.amount) * Number(p.bonus_percent)) / 100) : 0;
+      const bonus = p && Number(p.max_bonus) > 0 ? Math.min(raw, Number(p.max_bonus)) : raw;
+      const short = await agentShort(Number(d.amount) + bonus, g.e);
+      if (short) return { ok: false, error: short };
+    }
+  }
   const r = approve ? await approveDeposit(id, g.viewer.id, Date.now(), g.ip) : await rejectDeposit(id, g.viewer.id, String(note ?? ""), Date.now(), g.ip);
   if (!r.ok) return { ok: false, error: r.error };
   if (!approve) return done(g.e.admin.depositRejected);
   const owner = await q1<{ user_id: number }>("SELECT user_id FROM deposits WHERE id = ?", id);
   const game = owner ? await intoGame(owner.user_id, g.e, g, "deposit", `DP${String(id).padStart(6, "0")}`) : "";
   return done(withGame(g.e.admin.depositApproved, game));
+}
+
+/** Send a pending withdrawal to a payment gateway, which pays the member's account. */
+export async function sendWithdrawalToGatewayAction(id: number, gatewayId: number): Promise<ActionResult> {
+  const g = await gate("finance.withdraw");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id) || !isId(gatewayId)) return { ok: false, error: g.e.admin.itemNotFound };
+  const r = await sendWithdrawalToGateway(id, gatewayId, { id: g.viewer.id, ip: g.ip });
+  if (r.ok) return done(r.state === "sent" ? g.e.admin.payoutSent : g.e.admin.payoutUnknown);
+  if (r.error === "rejected") return { ok: false, error: fmt(g.e.admin.payoutRejected, { error: r.message ? `${r.code}: ${r.message}` : r.code }) };
+  return { ok: false, error: { notFound: g.e.admin.itemNotFound, busy: g.e.admin.payoutInFlight, noGateway: g.e.admin.payoutNoGateway }[r.error] };
+}
+
+/**
+ * Staff paid a withdrawal themselves: from which website account, the bank's reference number, and the
+ * slip. Recorded with who and from which address; nothing of it can be edited afterwards.
+ */
+export async function payWithdrawalByHandAction(id: number, formData: FormData): Promise<ActionResult> {
+  const g = await gate("finance.withdraw");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id)) return { ok: false, error: g.e.admin.itemNotFound };
+  const from = Number(formData.get("paidFrom"));
+  const paidFromId = isId(from) ? from : null;
+  const transferRef = String(formData.get("transferRef") ?? "").slice(0, 100);
+  const file = formData.get("slip");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, error: g.e.admin.withdrawSlipRequired };
+  const saved = await saveImage(new Uint8Array(await file.arrayBuffer()), `wd-${id}`, { kind: "slip", ownerId: g.viewer.id, profile: "slip" });
+  if (!saved.ok) return { ok: false, error: saved.error };
+  const r = await approveWithdrawal(id, g.viewer.id, Date.now(), g.ip, paidFromId, { slip: saved.name, transferRef });
+  if (!r.ok) {
+    await removeImage(saved.name);
+    return { ok: false, error: r.error };
+  }
+  return done(g.e.admin.withdrawPaid);
 }
 
 export async function reviewWithdrawalAction(id: number, approve: boolean, note = "", paidFromId: number | null = null): Promise<ActionResult> {

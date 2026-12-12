@@ -4,6 +4,7 @@ export const shell = {
   titleTemplate: "%s · หลังบ้าน {brand}",
   menuLabel: "เมนูหลังบ้าน",
   pendingBadge: "รอดำเนินการ {n} รายการ",
+  alerts: { newDeposits: "มีรายการฝากใหม่ {n} รายการ", newWithdrawals: "มีรายการถอนใหม่ {n} รายการ", agentLow: "เครดิตเอเย่นต์ pussy888 เหลือ {left} ใกล้หมด" },
   viewSite: "ดูหน้าเว็บ",
   logout: "ออกจากระบบ",
   staff: "พนักงาน",
@@ -34,6 +35,7 @@ export const shell = {
     security: "ความปลอดภัยบัญชี",
     lobby: "เกมหน้าเว็บ",
     payments: "ช่องทางชำระเงิน",
+    bankList: "รายชื่อธนาคาร",
   },
   denied: {
     title: "ไม่มีสิทธิ์เข้าหน้านี้",

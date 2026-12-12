@@ -20,6 +20,7 @@ import { requireEmployeeAllowingPasswordChange } from "@/server/data/admin";
 import { can } from "@/server/services/employee-auth";
 import { getEmployee, needsTotpSetup } from "@/server/session";
 import { memberSiteUrl } from "@/server/member-site";
+import { StaffAlerts } from "@/components/admin/staff-alerts";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
@@ -66,6 +67,12 @@ async function LiveMobileNav() {
   return <ActiveMobileNav state={state} brand={<BrandMark />} />;
 }
 
+/** New deposits, withdrawals and a low agent credit, for staff who can see the finance pages. */
+async function LiveAlerts() {
+  const state = await navState();
+  return state?.allowed.includes("/finance") ? <StaffAlerts /> : null;
+}
+
 /**
  * Every panel page sits behind a signed-in employee. Pages still authorize themselves (their data
  * readers call requireEmployee(permission)); this gate only lets an employee who must change their
@@ -84,6 +91,9 @@ export default async function AdminLayout({ children }: LayoutProps<"/[lang]">) 
     <Provide ns={["admin"]}>
       <ConfirmProvider>
         <SessionWatch />
+        <Suspense fallback={null}>
+          <LiveAlerts />
+        </Suspense>
         <div className="min-h-dvh bg-canvas lg:grid lg:grid-cols-[244px_minmax(0,1fr)]">
           <aside className="sticky top-0 hidden h-dvh flex-col bg-ink text-white lg:flex">
             <Link href="/" className="flex h-16 shrink-0 items-center gap-2.5 px-5">

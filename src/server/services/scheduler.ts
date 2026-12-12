@@ -12,6 +12,7 @@ import { pruneRateLimits } from "./ratelimit";
 import { rollupStats } from "@/server/stats/rollup";
 import { sealAudit, verifyAudit } from "./audit";
 import { processPaymentEvents, reconcileGatewayDeposits } from "./payments";
+import { processPayoutEvents, reconcilePayouts } from "./payouts";
 
 /**
  * Background work: expire deposits, credit deposits paid through a payment gateway, settle pussy888 transfers whose answer was lost, push money waiting
@@ -110,6 +111,8 @@ export async function paymentTick(now = Date.now()) {
     await withLock(PAY_LOCK, async () => {
       await job("gateway callbacks", () => processPaymentEvents(now));
       await job("gateway deposits", () => reconcileGatewayDeposits(now));
+      await job("gateway payout callbacks", () => processPayoutEvents(now));
+      await job("gateway payouts", () => reconcilePayouts(now));
     });
   } finally {
     state.paying = false;
@@ -154,7 +157,19 @@ export async function paymentWatch(now = Date.now()) {
       ),
     undefined,
   );
-  if (Number(work?.w) === 1) await paymentTick(now);
+  // Withdrawals sent to a gateway (migration 18): asked on their own, so a database before it still runs the rest.
+  const payouts =
+    Number(work?.w) === 1
+      ? undefined
+      : await tolerateMissingColumn(
+          () =>
+            q1<{ w: number }>(
+              `SELECT (EXISTS (SELECT 1 FROM payment_events WHERE processed_at IS NULL AND kind = 'payout')
+                    OR EXISTS (SELECT 1 FROM withdrawals WHERE payout_ref IS NOT NULL AND payout_checked_at IS NULL)) AS w`,
+            ),
+          undefined,
+        );
+  if (Number(work?.w) === 1 || Number(payouts?.w) === 1) await paymentTick(now);
 }
 
 /** Start the timer once per process (called from instrumentation at server start). */

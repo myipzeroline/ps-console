@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { AddGateway, CopyLink, GatewayTools } from "@/components/admin/payment-gateways";
+import { AddGateway, CopyLink, GatewayLogoTools, GatewayTools } from "@/components/admin/payment-gateways";
 import { Table, Td, Th } from "@/components/admin/ui";
 import { Badge, Card, Money, PageHeader, SectionTitle, Skeleton, type BadgeTone } from "@/components/ui/primitives";
 import { fmt, formatDateTime } from "@/i18n/format";
@@ -74,6 +74,11 @@ async function Body() {
             {data.gateways.map((g) => (
               <Card key={g.id} className="flex flex-col gap-4 p-4">
                 <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                  {g.logoSrc && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={g.logoSrc} alt="" width={44} height={44} className="size-11 shrink-0 rounded-control object-contain" />
+                  )}
                   <div className="min-w-0">
                     <p className="font-semibold">
                       {g.name}
@@ -85,6 +90,7 @@ async function Body() {
                       </Badge>
                     </p>
                     <p className="text-sm text-ink-3">{g.providerLabel}</p>
+                  </div>
                   </div>
                   <div className="text-right text-xs text-ink-3">
                     <p>{p.limits}</p>
@@ -115,6 +121,7 @@ async function Body() {
                   <CopyLink label={p.payinUrl} value={g.callback.payin} />
                   <CopyLink label={p.payoutUrl} value={g.callback.payout} />
                 </div>
+                {data.can.manage && <GatewayLogoTools gateway={g} />}
                 {data.can.manage && <GatewayTools gateway={g} providers={data.providers} />}
               </Card>
             ))}
@@ -153,6 +160,10 @@ async function Body() {
                     <span className="tnum block text-xs text-ink-3">{d.phone}</span>
                   </Td>
                   <Td>
+                    {d.gatewayLogo && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={d.gatewayLogo} alt="" width={20} height={20} className="mr-1.5 inline-block size-5 object-contain align-[-4px]" />
+                    )}
                     {d.gatewayName ?? "-"}
                     {d.sandbox && (
                       <Badge tone="warning" className="ml-1.5">

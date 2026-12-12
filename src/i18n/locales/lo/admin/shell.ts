@@ -5,6 +5,7 @@ export const shell: typeof th = {
   titleTemplate: "%s · ລະບົບຫຼັງບ້ານ {brand}",
   menuLabel: "ເມນູຫຼັງບ້ານ",
   pendingBadge: "ລໍຖ້າດຳເນີນການ {n} ລາຍການ",
+  alerts: { newDeposits: "ມີລາຍການຝາກໃໝ່ {n} ລາຍການ", newWithdrawals: "ມີລາຍການຖອນໃໝ່ {n} ລາຍການ", agentLow: "ເຄຣດິດເອເຢັ້ນ pussy888 ເຫຼືອ {left} ໃກ້ໝົດ" },
   viewSite: "ເບິ່ງໜ້າເວັບ",
   logout: "ອອກຈາກລະບົບ",
   staff: "ພະນັກງານ",
@@ -35,6 +36,7 @@ export const shell: typeof th = {
     security: "ຄວາມປອດໄພບັນຊີ",
     lobby: "ເກມໜ້າເວັບ",
     payments: "ຊ່ອງທາງຊຳລະເງິນ",
+    bankList: "ລາຍຊື່ທະນາຄານ",
   },
   denied: {
     title: "ບໍ່ມີສິດເຂົ້າໜ້ານີ້",

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AddBankAccount, BankAccountTools } from "@/components/admin/bank-accounts";
+import { BankLogo } from "@/components/admin/bank-logo";
 import { Badge, Card, Money, PageHeader, SectionTitle, Skeleton } from "@/components/ui/primitives";
 import { fmt, formatDateTime } from "@/i18n/format";
 import { bankName, bankShort } from "@/i18n/labels";
@@ -45,6 +46,8 @@ async function BanksBody({ searchParams }: Pick<PageProps<"/[lang]/banks">, "sea
               {accounts.map((a) => (
                 <Card key={a.id} className={`flex flex-col gap-3 p-4 ${a.id === data.current?.id ? "ring-2 ring-brand" : ""}`}>
                   <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
+                    <BankLogo code={a.bankCode} size={40} className="mt-0.5" />
                     <div className="min-w-0">
                       <p className="font-semibold">
                         {bankName(a.bankCode, t)}
@@ -54,6 +57,7 @@ async function BanksBody({ searchParams }: Pick<PageProps<"/[lang]/banks">, "sea
                       <p className="tnum text-sm tracking-[0.04em]">{a.accountNo}</p>
                       <p className="truncate text-sm text-ink-2">{a.accountName}</p>
                       {a.note && <p className="mt-1 text-xs text-ink-3">{a.note}</p>}
+                    </div>
                     </div>
                     <div className="text-right">
                       <p className="text-xs text-ink-3">{b.balance}</p>

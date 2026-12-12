@@ -5,6 +5,7 @@ export const shell: typeof th = {
   titleTemplate: "%s · ផ្នែកគ្រប់គ្រង {brand}",
   menuLabel: "ម៉ឺនុយផ្នែកគ្រប់គ្រង",
   pendingBadge: "រង់ចាំ {n}",
+  alerts: { newDeposits: "មានការដាក់ប្រាក់ថ្មី {n}", newWithdrawals: "មានការដកប្រាក់ថ្មី {n}", agentLow: "ក្រេឌីតភ្នាក់ងារ pussy888 នៅសល់តែ {left}" },
   viewSite: "មើលគេហទំព័រ",
   logout: "ចាកចេញ",
   staff: "បុគ្គលិក",
@@ -35,6 +36,7 @@ export const shell: typeof th = {
     security: "សុវត្ថិភាពគណនី",
     lobby: "ហ្គេមលើគេហទំព័រ",
     payments: "ច្រកទូទាត់ប្រាក់",
+    bankList: "បញ្ជីធនាគារ",
   },
   denied: {
     title: "គ្មានសិទ្ធិចូលទំព័រនេះ",

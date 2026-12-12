@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Callback, CheckResult, CreateOutcome, GatewayCreds, Payin, PayinState, Provider } from "./providers";
+import type { Callback, CheckResult, CreateOutcome, GatewayCreds, Payin, PayinState, Payout, PayoutOutcome, PayoutState, Provider } from "./providers";
 import { isSandboxKey } from "./rules";
 
 /**
@@ -73,6 +73,51 @@ export function payinStateOf(status: string): PayinState {
   }
 }
 
+/**
+ * ZeroGatePay's payout statuses (§9.1). success can still be reverted (→ rejected → refunded); failed can be
+ * pushed through their review; expired can still turn into success: only refunded and partial_success are final.
+ */
+export function payoutStateOf(status: string): PayoutState {
+  switch (status) {
+    case "success":
+      return "paid";
+    case "partial_success":
+      return "partial";
+    case "failed":
+      return "failed";
+    case "rejected":
+    case "refunded":
+      return "reversed";
+    case "expired":
+      return "late";
+    default:
+      return "open";
+  }
+}
+
+const money = (v: unknown) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) : null);
+
+function toPayout(raw: unknown): Payout | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== "string" || !r.id || typeof r.status !== "string") return null;
+  return {
+    txnId: r.id,
+    ref: typeof r.merchant_ref_id === "string" ? r.merchant_ref_id : "",
+    status: r.status,
+    state: payoutStateOf(r.status),
+    amount: money(r.request_amount) ?? -1,
+    // GET reports only the first Smart Withdraw leg in transfer_amount; chain_transfer_amount covers them all (§9.2).
+    paid: money(r.chain_transfer_amount) ?? money(r.transfer_amount),
+    fee: money(r.fee_amount),
+    currency: typeof r.currency_code === "string" ? r.currency_code : "",
+    sandbox: r.environment === "sandbox",
+  };
+}
+
+/** Payout refusals that arrive as 5xx but create nothing (§11.4). */
+const FINAL_PAYOUT_REFUSALS = new Set(["ORGANIZATION_CAPACITY_EXCEEDED", "PAYOUT_UNDER_MAINTENANCE", "PROVIDER_CAPACITY_EXCEEDED"]);
+
 /** Create refusals that arrive as 5xx but leave nothing open to look up (§11.2). */
 const FINAL_REFUSALS = new Set(["PROVIDER_CAPACITY_EXCEEDED", "ACCOUNT_PREPARING", "PAYIN_UNDER_MAINTENANCE", "ORGANIZATION_CAPACITY_EXCEEDED", "PLATFORM_CREDIT_EXHAUSTED"]);
 
@@ -91,6 +136,9 @@ const PLATFORMS: Record<string, string> = {
   uob: "UOB",
   lhb: "LHB",
   ghb: "GHB",
+  icbc: "ICBC",
+  tisco: "TISCO",
+  ibank: "IBANK",
 };
 
 function toPayin(raw: unknown): Payin | null {
@@ -172,6 +220,7 @@ function rows(data: unknown): unknown[] {
 
 export const zerogatepay: Provider = {
   label: "ZeroGatePay",
+  logo: "zerogatepay.webp",
 
   isSandboxKey: (apiKey) => isSandboxKey("zerogatepay", apiKey),
 
@@ -253,6 +302,53 @@ export const zerogatepay: Provider = {
       kind,
       sandbox: headers.get("x-environment") === "sandbox" || b.environment === "sandbox",
     };
+  },
+
+  // Whole hundreds of baht (no 50 exception for payouts); ZeroGatePay's service notice: 100 to 45,000 baht.
+  payoutAmountOk: (amount) => Number.isInteger(amount) && amount > 0 && amount % 100_00 === 0,
+  payoutLimits: { min: 100_00, max: 45_000_00 },
+
+  async createPayout(c, r): Promise<PayoutOutcome> {
+    const platform = PLATFORMS[r.payee.bankCode];
+    if (!platform) return { ok: false, reason: "rejected", code: "BANK_NOT_SUPPORTED", message: `no platform for ${r.payee.bankCode}` };
+    const res = await call(c, "POST", "/v3/payouts", {
+      body: {
+        merchant_ref_id: r.ref,
+        account_identifier: r.payee.account,
+        account_holder_name: r.payee.name,
+        account_platform: platform,
+        currency_code: "THB",
+        request_amount: r.amount / 100,
+        sender_type: "BANK_TRANSFER",
+        customer_key: r.customerKey,
+      },
+    });
+    if (res.ok) {
+      const payout = toPayout(res.data);
+      return payout ? { ok: true, payout } : { ok: false, reason: "unknown", code: "BAD_REPLY", message: "unreadable answer" };
+    }
+    // A used reference answers PAYOUT_REQUEST_<status> (or REFERENCE_ID_DUPLICATE): the first attempt got through.
+    const duplicate = res.code.startsWith("PAYOUT_REQUEST_") || res.code === "REFERENCE_ID_DUPLICATE";
+    const unknown = duplicate || (res.transient && !FINAL_PAYOUT_REFUSALS.has(res.code));
+    return { ok: false, reason: unknown ? "unknown" : "rejected", code: res.code, message: res.message };
+  },
+
+  async getPayout(c, by) {
+    if (by.txnId) {
+      const res = await call(c, "GET", `/v1/payouts/${encodeURIComponent(by.txnId)}`);
+      if (res.ok) {
+        const payout = toPayout(res.data);
+        return payout ? { ok: true, payout } : { ok: false, code: "BAD_REPLY", message: "unreadable answer" };
+      }
+      if (res.http === 404) return { ok: true, payout: null };
+      return { ok: false, code: res.code, message: res.message };
+    }
+    const res = await call(c, "GET", "/v1/payouts", { query: { merchant_ref_id: by.ref } });
+    if (!res.ok) return { ok: false, code: res.code, message: res.message };
+    const payout = rows(res.data)
+      .map(toPayout)
+      .find((p) => p?.ref === by.ref);
+    return { ok: true, payout: payout ?? null };
   },
 
   async check(c): Promise<CheckResult> {

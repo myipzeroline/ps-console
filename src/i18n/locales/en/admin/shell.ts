@@ -5,6 +5,7 @@ export const shell: typeof th = {
   titleTemplate: "%s · {brand} back office",
   menuLabel: "Back-office menu",
   pendingBadge: "{n} waiting",
+  alerts: { newDeposits: "{n} new deposits", newWithdrawals: "{n} new withdrawals", agentLow: "pussy888 agent credit is down to {left}" },
   viewSite: "View site",
   logout: "Log out",
   staff: "Staff",
@@ -35,6 +36,7 @@ export const shell: typeof th = {
     security: "Account security",
     lobby: "Lobby games",
     payments: "Payment gateways",
+    bankList: "Bank list",
   },
   denied: {
     title: "No access to this page",

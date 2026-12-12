@@ -2,7 +2,13 @@ import "server-only";
 // Authorization lives here, next to the data: Next renders layouts and pages in parallel,
 // so the admin layout gate alone does not stop a page from reading admin data.
 import { io } from "next/cache";
-import { maskAccount, maskPhone } from "@/domain/banks";
+import { bankList, maskAccount, maskPhone } from "@/domain/banks";
+import { canPayByHand, canRefund, leftToPay, payoutInFlight } from "@/domain/withdrawals";
+import { activeGateways } from "@/server/payments/gateways";
+import { payoutGateways } from "@/server/services/payouts";
+import { agentCredit, agentLow } from "@/server/services/agent-credit";
+import { gatewayLogoSrc } from "@/server/data/payments";
+import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
 import { type MemberListView, type MemberSort } from "@/domain/member-list";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
 import { json, q, q1, tolerateMissingTable } from "@/server/db";
@@ -317,10 +323,15 @@ export async function getFinanceQueues() {
       `SELECT d.*, g.mode AS gateway_mode, ${withUser} FROM deposits d JOIN users u ON u.id = d.user_id LEFT JOIN payment_gateways g ON g.id = d.gateway_id
        WHERE d.status IN ('approved','rejected') ORDER BY d.reviewed_at DESC LIMIT 15`,
     ),
-    q<Joined<WithdrawalRow>>(
-      `SELECT w.*, ${withUser} FROM withdrawals w JOIN users u ON u.id = w.user_id WHERE w.status IN ('approved','rejected') ORDER BY w.reviewed_at DESC LIMIT 15`,
+    q<Joined<WithdrawalRow & { gateway_name: string | null }>>(
+      `SELECT w.*, g.name AS gateway_name, ${withUser} FROM withdrawals w JOIN users u ON u.id = w.user_id LEFT JOIN payment_gateways g ON g.id = w.payout_gateway_id
+       WHERE w.status IN ('approved','rejected') ORDER BY w.reviewed_at DESC LIMIT 15`,
     ),
   ]);
+  // Gateways that can pay withdrawals (each row keeps the ones that serve its member, bank and amount).
+  const [gateways, agent] = await Promise.all([tolerateMissingTable(() => activeGateways(), []), agentCredit().then((v) => ({ value: v }), () => ({ value: undefined }))]);
+  const now = Date.now();
+  const waiting = deposits.reduce((sum, d) => sum + Number(d.amount), 0);
   // Members on the blocklist get a warning beside each of their requests (checked on the real details).
   const people = new Map<number, Identity>();
   for (const r of [...deposits, ...withdrawals]) {
@@ -344,13 +355,44 @@ export async function getFinanceQueues() {
   };
   return {
     serverNow: Date.now(),
+    /** the pussy888 agent's credit (satang): undefined when it could not be read, null without pussy888 */
+    agent: agent.value === undefined ? undefined : agent.value === null ? null : { left: agent.value, low: agentLow(agent.value, waiting) },
     can: { deposit: can(viewer, "finance.deposit"), withdraw: payer },
     /** website accounts a withdrawal can be paid from (only for staff who pay) */
     payFrom: payer ? (await payoutAccounts()).map((a) => ({ id: a.id, bankCode: a.bankCode, accountNo: a.accountNo, accountName: a.accountName })) : [],
     deposits: deposits.map((d) => shape(d, false)),
     withdrawals: withdrawals.map((w) => {
       const s = shape(w, payer);
-      return { ...s, bank_account: payer ? s.bank_account : maskAccount(s.bank_account) };
+      const track = {
+        status: w.status,
+        amount: Number(w.amount),
+        payout_method: w.payout_method ?? null,
+        payout_status: w.payout_status ?? null,
+        payout_at: w.payout_at === null || w.payout_at === undefined ? null : Number(w.payout_at),
+        payout_paid: w.payout_paid === null || w.payout_paid === undefined ? null : Number(w.payout_paid),
+      };
+      const hand = canPayByHand(track, now);
+      return {
+        ...s,
+        bank_account: payer ? s.bank_account : maskAccount(s.bank_account),
+        payout: {
+          status: track.payout_status,
+          paid: track.payout_paid,
+          inFlight: payoutInFlight(track, now),
+          canHand: hand,
+          canRefund: canRefund(track, now),
+          owed: leftToPay(track),
+          gateways:
+            hand && track.payout_status !== "partial_success"
+              ? payoutGateways(gateways, { phone: w.u_phone, bank_code: w.bank_code, amount: Number(w.amount) }).map((g) => ({
+                  id: g.id,
+                  name: g.name,
+                  sandbox: g.mode === "sandbox",
+                  logo: gatewayLogoSrc(g.provider, g.logo),
+                }))
+              : [],
+        },
+      };
     }),
     recentDeposits: recentDeposits.map((d) => shape(d, false)),
     recentWithdrawals: recentWithdrawals.map((w) => {
@@ -465,6 +507,26 @@ export async function getBanksPage(selected?: number) {
     current,
     moves: current ? await bankMoves(current.id, 200) : [],
     can: { manage: can(viewer, "banks.manage"), adjust: can(viewer, "banks.adjust") },
+  };
+}
+
+/** Every bank in the members' order: on or off, how many members linked it, and whether a payment gateway takes it (QR). */
+export async function getBankListPage() {
+  const viewer = await requireEmployee("banks.view");
+  await io();
+  const [setting, counts] = await Promise.all([
+    getSetting("banks"),
+    q<{ bank_code: string; n: number }>("SELECT bank_code, COUNT(*) AS n FROM users WHERE role = 'member' AND bank_code IS NOT NULL GROUP BY bank_code"),
+  ]);
+  const members = new Map(counts.map((r) => [r.bank_code, Number(r.n)]));
+  return {
+    can: { manage: can(viewer, "banks.manage") },
+    banks: bankList(setting).map((b) => ({
+      code: b.code,
+      on: b.on,
+      members: members.get(b.code) ?? 0,
+      qr: PROVIDER_IDS.some((id) => providerOf(id)?.platformOf(b.code)),
+    })),
   };
 }
 

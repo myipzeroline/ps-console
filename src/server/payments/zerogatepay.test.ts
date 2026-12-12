@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { canonicalJson, payinStateOf, zerogatepay, zgpSign, zgpVerify } from "./zerogatepay";
+import { canonicalJson, payinStateOf, payoutStateOf, zerogatepay, zgpSign, zgpVerify } from "./zerogatepay";
 import { parseTesters } from "./providers";
 
 describe("signing", () => {
@@ -78,6 +78,13 @@ describe("rules", () => {
     expect(zerogatepay.platformOf("scb")).toBe("SCB");
     expect(zerogatepay.platformOf("kbank")).toBe("KBANK");
     expect(zerogatepay.platformOf("nope")).toBeNull();
+    // newer banks: ZeroGatePay takes ICBC, TISCO and the Islamic Bank, not Thai Credit, Citi or HSBC
+    expect(zerogatepay.platformOf("icbc")).toBe("ICBC");
+    expect(zerogatepay.platformOf("tisco")).toBe("TISCO");
+    expect(zerogatepay.platformOf("ibank")).toBe("IBANK");
+    expect(zerogatepay.platformOf("tcrb")).toBeNull();
+    expect(zerogatepay.platformOf("citi")).toBeNull();
+    expect(zerogatepay.platformOf("hsbc")).toBeNull();
     expect(zerogatepay.amountOk(50_00)).toBe(true);
     expect(zerogatepay.amountOk(100_00)).toBe(true);
     expect(zerogatepay.amountOk(45_000_00)).toBe(true);
@@ -85,6 +92,10 @@ describe("rules", () => {
     expect(zerogatepay.amountOk(100_50)).toBe(false);
     expect(zerogatepay.amountOk(0)).toBe(false);
     expect(zerogatepay.amountOk(-100_00)).toBe(false);
+  });
+
+  test("ships its own logo for the deposit screen (used until staff upload another)", () => {
+    expect(zerogatepay.logo).toBe("zerogatepay.webp");
   });
 
   test("knows ZeroGatePay's own deposit range (its service notice: 50 to 45,000 baht)", () => {
@@ -242,5 +253,112 @@ describe("client", () => {
     expect(await zerogatepay.check(creds)).toEqual({ ok: true, org: "PSMOBI shop (PSMOBI)", min: 50_00, max: 45_000_00 });
     vi.stubGlobal("fetch", vi.fn(async () => reply(401, { success: false, code: "AUTH_SIGNATURE_VERIFY_FAILED", message: "bad signature" })));
     expect(await zerogatepay.check(creds)).toEqual({ ok: false, code: "AUTH_SIGNATURE_VERIFY_FAILED", message: "bad signature" });
+  });
+});
+
+describe("payouts", () => {
+  const creds = { apiKey: "sandbox_00000000000000000000000000000000", secret: "unit_secret" };
+  const reply = (status: number, json: unknown) => new Response(JSON.stringify(json), { status, headers: { "content-type": "application/json" } });
+  const request = { ref: "PMWTEST-0001", amount: 1_200_00, payee: { bankCode: "scb", account: "4027719385", name: "วิภาวดี ศรีสุข" }, customerKey: "pm-42" };
+  const payout = {
+    id: "019db52e-cbf7-77ed-ac30-ca1531780d9c",
+    status: "pending",
+    merchant_ref_id: "PMWTEST-0001",
+    currency_code: "THB",
+    request_amount: 1200,
+    transfer_amount: null,
+    fee_amount: 10,
+    environment: "sandbox",
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("sends a payout to the member's own account with a signed request", async () => {
+    const fetchMock = vi.fn(async () => reply(201, { success: true, data: payout }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await zerogatepay.createPayout(creds, request)).toEqual({
+      ok: true,
+      payout: { txnId: payout.id, ref: "PMWTEST-0001", status: "pending", state: "open", amount: 1_200_00, paid: null, fee: 10_00, currency: "THB", sandbox: true },
+    });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.zerogatepay.com/v3/payouts");
+    const sent = JSON.parse(String(init.body));
+    expect(sent).toEqual({
+      merchant_ref_id: "PMWTEST-0001",
+      account_identifier: "4027719385",
+      account_holder_name: "วิภาวดี ศรีสุข",
+      account_platform: "SCB",
+      currency_code: "THB",
+      request_amount: 1200,
+      sender_type: "BANK_TRANSFER",
+      customer_key: "pm-42",
+    });
+    const h = new Headers(init.headers);
+    expect(h.get("X-Signature")).toBe(zgpSign(creds.secret, "POST", "/v3/payouts", h.get("X-Timestamp")!, sent));
+  });
+
+  test("tells a refusal (nothing sent) from an unknown outcome (look it up before anything else)", async () => {
+    const answer = async (status: number, code: string) => {
+      vi.stubGlobal("fetch", vi.fn(async () => reply(status, { success: false, code, message: code })));
+      return (await zerogatepay.createPayout(creds, request)) as { reason?: string };
+    };
+    expect((await answer(400, "INSUFFICIENT_ORGANIZATION_BALANCE")).reason).toBe("rejected");
+    expect((await answer(422, "BANK_TEMPORARILY_UNAVAILABLE")).reason).toBe("rejected");
+    expect((await answer(503, "ORGANIZATION_CAPACITY_EXCEEDED")).reason).toBe("rejected");
+    expect((await answer(503, "PAYOUT_UNDER_MAINTENANCE")).reason).toBe("rejected");
+    // the reference was used: the first attempt reached the gateway
+    expect((await answer(400, "PAYOUT_REQUEST_PENDING")).reason).toBe("unknown");
+    expect((await answer(409, "PAYOUT_REQUEST_SUCCESS")).reason).toBe("unknown");
+    expect((await answer(409, "REFERENCE_ID_DUPLICATE")).reason).toBe("unknown");
+    expect((await answer(503, "SERVICE_UNAVAILABLE")).reason).toBe("unknown");
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    }));
+    expect(await zerogatepay.createPayout(creds, request)).toMatchObject({ ok: false, reason: "unknown", code: "NETWORK" });
+    const none = vi.fn();
+    vi.stubGlobal("fetch", none);
+    expect(await zerogatepay.createPayout(creds, { ...request, payee: { ...request.payee, bankCode: "citi" } })).toMatchObject({ ok: false, reason: "rejected", code: "BANK_NOT_SUPPORTED" });
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  test("reads what was delivered: chain_transfer_amount across Smart Withdraw legs, else transfer_amount", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => reply(200, { success: true, data: { ...payout, status: "partial_success", transfer_amount: 500, chain_transfer_amount: 800, fee_amount: 8 } })));
+    expect(await zerogatepay.getPayout(creds, { txnId: payout.id, ref: "PMWTEST-0001" })).toMatchObject({
+      ok: true,
+      payout: { state: "partial", amount: 1_200_00, paid: 800_00, fee: 8_00 },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => reply(200, { success: true, data: { ...payout, status: "success", transfer_amount: 1200 } })));
+    expect(await zerogatepay.getPayout(creds, { txnId: payout.id, ref: "PMWTEST-0001" })).toMatchObject({ ok: true, payout: { state: "paid", paid: 1_200_00 } });
+  });
+
+  test("looks a payout up by reference when there is no id, and finds nothing for an unknown one", async () => {
+    const fetchMock = vi.fn(async (url: string) => (url.includes("merchant_ref_id=") ? reply(200, { success: true, data: [{ ...payout, status: "processing" }] }) : reply(404, { success: false, code: "PAYOUT_REQUEST_NOTFOUND", message: "nf" })));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await zerogatepay.getPayout(creds, { txnId: null, ref: "PMWTEST-0001" })).toMatchObject({ ok: true, payout: { state: "open" } });
+    expect(String(fetchMock.mock.calls[0][0])).toBe("https://api.zerogatepay.com/v1/payouts?merchant_ref_id=PMWTEST-0001");
+    expect(await zerogatepay.getPayout(creds, { txnId: "x", ref: "PMWTEST-0001" })).toEqual({ ok: true, payout: null });
+  });
+
+  test("maps payout statuses onto withdrawal states", () => {
+    expect(payoutStateOf("pending")).toBe("open");
+    expect(payoutStateOf("processing")).toBe("open");
+    expect(payoutStateOf("in_review")).toBe("open");
+    expect(payoutStateOf("pending_review")).toBe("open");
+    expect(payoutStateOf("success")).toBe("paid");
+    expect(payoutStateOf("partial_success")).toBe("partial");
+    expect(payoutStateOf("failed")).toBe("failed");
+    expect(payoutStateOf("rejected")).toBe("reversed");
+    expect(payoutStateOf("refunded")).toBe("reversed");
+    expect(payoutStateOf("expired")).toBe("late");
+    expect(payoutStateOf("brand-new")).toBe("open");
+  });
+
+  test("pays out whole hundreds of baht only (no 50 exception), 100 to 45,000", () => {
+    expect(zerogatepay.payoutAmountOk(100_00)).toBe(true);
+    expect(zerogatepay.payoutAmountOk(45_000_00)).toBe(true);
+    expect(zerogatepay.payoutAmountOk(50_00)).toBe(false);
+    expect(zerogatepay.payoutAmountOk(150_00)).toBe(false);
+    expect(zerogatepay.payoutAmountOk(100_50)).toBe(false);
+    expect(zerogatepay.payoutLimits).toEqual({ min: 100_00, max: 45_000_00 });
   });
 });

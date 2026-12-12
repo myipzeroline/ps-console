@@ -30,5 +30,11 @@ export const ledger = {
     uob: { name: "ธนาคารยูโอบี", short: "ยูโอบี" },
     lhb: { name: "ธนาคารแลนด์ แอนด์ เฮ้าส์", short: "แลนด์แอนด์เฮ้าส์" },
     ghb: { name: "ธนาคารอาคารสงเคราะห์", short: "ธอส." },
+    icbc: { name: "ธนาคารไอซีบีซี (ไทย)", short: "ไอซีบีซี" },
+    tisco: { name: "ธนาคารทิสโก้", short: "ทิสโก้" },
+    ibank: { name: "ธนาคารอิสลามแห่งประเทศไทย", short: "ไอแบงก์" },
+    tcrb: { name: "ธนาคารไทยเครดิต", short: "ไทยเครดิต" },
+    citi: { name: "ธนาคารซิตี้แบงก์", short: "ซิตี้" },
+    hsbc: { name: "ธนาคารเอชเอสบีซี", short: "เอชเอสบีซี" },
   } as Record<string, { name: string; short: string }>,
 };

@@ -1,6 +1,7 @@
 import "server-only";
 import { io } from "next/cache";
 import { maskPhone } from "@/domain/banks";
+import { imageSrc } from "@/domain/media-ref";
 import { q, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
 import { gameSecretReady } from "@/server/game-secret";
 import { memberSiteUrl } from "@/server/member-site";
@@ -31,6 +32,18 @@ export interface GatewayView {
   callback: { payin: string; payout: string };
   checkedAt: number | null;
   check: CheckResult | null;
+  /** what members see beside QR on the deposit tab */
+  logoSrc: string | null;
+  /** an uploaded logo rather than the provider's own */
+  customLogo: boolean;
+}
+
+/** An uploaded logo, else the provider's own (public/static/gateways). */
+export function gatewayLogoSrc(provider: string, logo: string | null): string | null {
+  const uploaded = imageSrc(logo, 128);
+  if (uploaded) return uploaded;
+  const own = providerOf(provider)?.logo;
+  return own ? `/static/gateways/${own}` : null;
 }
 
 export interface GatewayDepositView {
@@ -42,6 +55,7 @@ export interface GatewayDepositView {
   status: string;
   gatewayStatus: string | null;
   gatewayName: string | null;
+  gatewayLogo: string | null;
   sandbox: boolean;
   createdAt: number;
 }
@@ -61,6 +75,7 @@ type Row = {
   sort: number;
   checked_at: number | null;
   check_result: string | null;
+  logo: string | null;
 };
 
 function readCheck(raw: string | null): CheckResult | null {
@@ -81,7 +96,7 @@ export async function getPaymentsPage() {
   const rows = await tolerateMissingTable(
     () =>
       q<Row>(
-        "SELECT id, provider, name, mode, api_key, api_secret, callback_token, testers, min_amount, max_amount, active, sort, checked_at, check_result FROM payment_gateways WHERE archived_at IS NULL ORDER BY sort, id",
+        "SELECT id, provider, name, mode, api_key, api_secret, callback_token, testers, min_amount, max_amount, active, sort, checked_at, check_result, logo FROM payment_gateways WHERE archived_at IS NULL ORDER BY sort, id",
       ),
     [],
   );
@@ -107,6 +122,8 @@ export async function getPaymentsPage() {
       callback: { payin: `${base}${path("payin")}`, payout: `${base}${path("payout")}` },
       checkedAt: r.checked_at === null ? null : Number(r.checked_at),
       check: readCheck(r.check_result),
+      logoSrc: gatewayLogoSrc(r.provider, r.logo),
+      customLogo: !!r.logo,
     };
   });
   const fullPhone = can(viewer, "members.contact");
@@ -122,10 +139,12 @@ export async function getPaymentsPage() {
         created_at: number;
         g_name: string | null;
         g_mode: string | null;
+        g_provider: string | null;
+        g_logo: string | null;
         u_name: string;
         u_phone: string | null;
       }>(
-        `SELECT d.id, d.user_id, d.amount, d.status, d.gateway_status, d.created_at, g.name AS g_name, g.mode AS g_mode, u.name AS u_name, u.phone AS u_phone
+        `SELECT d.id, d.user_id, d.amount, d.status, d.gateway_status, d.created_at, g.name AS g_name, g.mode AS g_mode, g.provider AS g_provider, g.logo AS g_logo, u.name AS u_name, u.phone AS u_phone
          FROM deposits d JOIN users u ON u.id = d.user_id LEFT JOIN payment_gateways g ON g.id = d.gateway_id
          WHERE d.method = 'gateway' ORDER BY d.id DESC LIMIT 30`,
       ), []),
@@ -152,6 +171,7 @@ export async function getPaymentsPage() {
         status: d.status,
         gatewayStatus: d.gateway_status,
         gatewayName: d.g_name,
+        gatewayLogo: d.g_provider ? gatewayLogoSrc(d.g_provider, d.g_logo) : null,
         sandbox: d.g_mode === "sandbox",
         createdAt: Number(d.created_at),
       }),
