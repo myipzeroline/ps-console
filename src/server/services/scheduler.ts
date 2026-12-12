@@ -1,7 +1,7 @@
 import "server-only";
 import { payWeeklyCashback } from "./weekly-cashback";
 import { hostname } from "node:os";
-import { outsideTx, run, withLock } from "@/server/db";
+import { outsideTx, q1, run, tolerateMissingColumn, tolerateMissingTable, withLock } from "@/server/db";
 import { pussy888Ready } from "@/server/pussy888";
 import { pruneEmployeeSessions } from "./employee-auth";
 import { expireDeposits } from "./finance";
@@ -11,15 +11,17 @@ import { promoteMembers } from "./levels";
 import { pruneRateLimits } from "./ratelimit";
 import { rollupStats } from "@/server/stats/rollup";
 import { sealAudit, verifyAudit } from "./audit";
+import { processPaymentEvents, reconcileGatewayDeposits } from "./payments";
 
 /**
- * Background work: expire deposits, settle pussy888 transfers whose answer was lost, push money waiting
+ * Background work: expire deposits, credit deposits paid through a payment gateway, settle pussy888 transfers whose answer was lost, push money waiting
  * in website wallets into the game, copy pussy888's daily figures, pay referral commission and weekly
  * cashback, seal the audit log, and clean up old rows. Every app instance runs the timer, but MariaDB
  * named locks let only one of them do each kind of work at a time.
  */
 type State = {
   timer?: ReturnType<typeof setInterval>;
+  payTimer?: ReturnType<typeof setInterval>;
   lastTick: number;
   lastPrune: number;
   lastStats?: number;
@@ -27,6 +29,7 @@ type State = {
   lastGameStats?: number;
   ticking: boolean;
   gaming: boolean;
+  paying?: boolean;
 };
 const state = ((globalThis as unknown as { __pussymobiScheduler?: State }).__pussymobiScheduler ??= {
   lastTick: 0,
@@ -37,10 +40,13 @@ const state = ((globalThis as unknown as { __pussymobiScheduler?: State }).__pus
 
 export const LOCK_NAME = "pussymobi-admin:scheduler";
 const GAME_LOCK = "pussymobi-admin:game";
+const PAY_LOCK = "pussymobi-admin:payments";
 /** Set SCHEDULER=off to run this instance without background work. */
 export const schedulerEnabled = () => process.env.SCHEDULER !== "off";
 
 const TICK_MS = 20_000;
+/** Between ticks, how often to look for payment-gateway news: a paid deposit is credited within seconds. */
+const PAY_WATCH_MS = 3_000;
 const PRUNE_EVERY = 60 * 60_000;
 /** Dashboard and report summaries in MongoDB (no-op without MongoDB). */
 const STATS_EVERY = 60_000;
@@ -91,8 +97,23 @@ export async function tick(now = Date.now()) {
   } finally {
     state.ticking = false;
   }
-  // pussy888 calls can be slow: they run under their own lock so they never hold up the jobs above.
+  // pussy888 and payment-gateway calls can be slow: each runs under its own lock so they never hold up the jobs above.
   void gameTick(now).catch((error) => console.error("[scheduler] pussy888", error));
+  void paymentTick(now).catch((error) => console.error("[scheduler] payments", error));
+}
+
+/** Payment-gateway deposits: callbacks to act on, and open payins to ask the gateway about. */
+export async function paymentTick(now = Date.now()) {
+  if (state.paying) return;
+  state.paying = true;
+  try {
+    await withLock(PAY_LOCK, async () => {
+      await job("gateway callbacks", () => processPaymentEvents(now));
+      await job("gateway deposits", () => reconcileGatewayDeposits(now));
+    });
+  } finally {
+    state.paying = false;
+  }
 }
 
 /** Transfers waiting for an answer, money waiting to go into the game, and the daily figures. */
@@ -115,6 +136,27 @@ export async function gameTick(now = Date.now()) {
   }
 }
 
+/**
+ * One cheap query every few seconds; the payment job runs only when a callback is waiting or a deposit
+ * asks to be checked (tables missing before migration 17: nothing to do).
+ */
+export async function paymentWatch(now = Date.now()) {
+  if (state.paying) return;
+  const work = await tolerateMissingTable(
+    () =>
+      tolerateMissingColumn(
+        () =>
+          q1<{ w: number }>(
+            `SELECT (EXISTS (SELECT 1 FROM payment_events WHERE processed_at IS NULL AND kind = 'payin')
+                  OR EXISTS (SELECT 1 FROM deposits WHERE method = 'gateway' AND gateway_checked_at IS NULL)) AS w`,
+          ),
+        undefined,
+      ),
+    undefined,
+  );
+  if (Number(work?.w) === 1) await paymentTick(now);
+}
+
 /** Start the timer once per process (called from instrumentation at server start). */
 export function startScheduler() {
   if (state.timer || !schedulerEnabled()) return;
@@ -124,6 +166,10 @@ export function startScheduler() {
       tick().catch((error) => console.error("[scheduler] tick failed", error));
     }, TICK_MS);
     state.timer.unref?.();
+    state.payTimer = setInterval(() => {
+      paymentWatch().catch((error) => console.error("[scheduler] payment watch failed", error));
+    }, PAY_WATCH_MS);
+    state.payTimer.unref?.();
     tick().catch((error) => console.error("[scheduler] first tick failed", error));
   });
 }

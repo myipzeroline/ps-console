@@ -1,0 +1,83 @@
+import "server-only";
+import { isProviderId, type ProviderId } from "./rules";
+import { zerogatepay } from "./zerogatepay";
+
+export { isProviderId, isSandboxKey, parseTesters, PROVIDER_IDS, type ProviderId } from "./rules";
+
+/**
+ * Payment gateways the site can take deposits through. Each provider turns its own API into the
+ * shapes below, so the rest of the site never sees a provider's field names or status words.
+ * To add a gateway: write its module beside zerogatepay.ts and list it in PROVIDERS.
+ *
+ * Shared verbatim between the back office and the member site (src/server/payments/): change both together.
+ */
+
+export type GatewayCreds = { apiKey: string; secret: string };
+
+/** What a payin means for its deposit. "reversed": the money was paid back to the payer (or is on its way). */
+export type PayinState = "open" | "paid" | "failed" | "expired" | "cancelled" | "reversed";
+
+export type Payin = {
+  txnId: string;
+  /** our reference (deposits.gateway_ref) */
+  ref: string;
+  /** the gateway's own status word, kept for staff */
+  status: string;
+  state: PayinState;
+  /** what the member asked to deposit, in satang; -1 when the gateway did not say */
+  amount: number;
+  currency: string;
+  /** https only, else null */
+  payUrl: string | null;
+  /** epoch ms */
+  expiresAt: number | null;
+  sandbox: boolean;
+};
+
+export type PayinRequest = {
+  ref: string;
+  /** satang */
+  amount: number;
+  /** the member's own bank account: the money must come from it */
+  payer: { bankCode: string; account: string; name: string };
+  customerKey: string;
+  /** where the pay page sends the member afterwards (https only) */
+  returnUrl: string | null;
+};
+
+/**
+ * "active": the payer already has an open payin (it may be one of ours): carry on with that one.
+ * "rejected": refused for good; nothing was created. "unknown": no clear answer (network, timeout,
+ * 5xx, duplicate reference): the payin may exist, so look it up by reference before sending again.
+ */
+export type CreateOutcome =
+  | { ok: true; payin: Payin }
+  | { ok: false; reason: "active"; payin: Payin }
+  | { ok: false; reason: "rejected" | "unknown"; code: string; message: string };
+
+export type Callback = { txnId: string; status: string; ref: string | null; kind: string | null; sandbox: boolean };
+
+export type CheckResult = { ok: true; org: string; min: number | null; max: number | null } | { ok: false; code: string; message: string };
+
+export interface Provider {
+  label: string;
+  isSandboxKey(apiKey: string): boolean;
+  /** amounts (satang) the gateway accepts at all */
+  amountOk(amount: number): boolean;
+  /** the deposit range (satang) members get when staff set none on the gateway */
+  limits: { min: number; max: number };
+  /** the gateway's code for one of the site's bank codes, or null when it cannot take that bank */
+  platformOf(bankCode: string): string | null;
+  createPayin(c: GatewayCreds, r: PayinRequest): Promise<CreateOutcome>;
+  getPayin(c: GatewayCreds, by: { txnId: string | null; ref: string }): Promise<{ ok: true; payin: Payin | null } | { ok: false; code: string; message: string }>;
+  cancelPayin(c: GatewayCreds, txnId: string): Promise<{ ok: true } | { ok: false; final: boolean; code: string; message: string }>;
+  /** `path` is the path of our callback address (no host, no query) */
+  verifyCallback(c: GatewayCreds, path: string, headers: Headers, body: unknown, now?: number): boolean;
+  readCallback(body: unknown, headers: Headers): Callback | null;
+  /** keys work; organization name and the deposit range in satang */
+  check(c: GatewayCreds): Promise<CheckResult>;
+}
+
+const PROVIDERS: Record<ProviderId, Provider> = { zerogatepay };
+
+export const providerOf = (id: string): Provider | null => (isProviderId(id) ? PROVIDERS[id] : null);

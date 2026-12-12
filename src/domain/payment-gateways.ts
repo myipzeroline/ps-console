@@ -1,0 +1,59 @@
+import { isProviderId, isSandboxKey, parseTesters } from "@/server/payments/rules";
+
+/** What staff type into the payment-gateway form. Amounts in whole baht (0 = the provider's own range, e.g. ZeroGatePay 50–45,000). */
+export type GatewayInput = {
+  provider: string;
+  name: string;
+  mode: string;
+  /** blank on an existing gateway keeps the stored key */
+  apiKey: string;
+  /** blank on an existing gateway keeps the stored secret */
+  apiSecret: string;
+  /** blank: a new gateway gets a random one, an existing one keeps its own */
+  token: string;
+  /** sandbox only: phone numbers allowed to use it */
+  testers: string;
+  minBaht: number;
+  maxBaht: number;
+  active: boolean;
+  sort: number;
+};
+
+export type GatewayError = "provider" | "name" | "mode" | "key" | "keyMode" | "secret" | "token" | "testers" | "limits";
+
+/** Random part of the callback addresses, when staff paste the one already registered with the gateway. */
+export const CALLBACK_TOKEN_RULE = /^[A-Za-z0-9_-]{20,64}$/;
+
+const credential = (v: string) => v.length >= 16 && v.length <= 300 && !/\s/.test(v);
+const baht = (n: number) => Number.isInteger(n) && n >= 0 && n <= 10_000_000;
+
+/** The first thing wrong with the form, or null. `existing` says which secrets are already stored. */
+export function gatewayInputProblem(input: GatewayInput, existing: { hasKey: boolean; hasSecret: boolean } | null): GatewayError | null {
+  if (!isProviderId(input.provider)) return "provider";
+  const name = input.name.trim();
+  if (name.length < 2 || name.length > 60) return "name";
+  if (input.mode !== "sandbox" && input.mode !== "live") return "mode";
+
+  const key = input.apiKey.trim();
+  if (key) {
+    if (!credential(key)) return "key";
+    // A sandbox key on a live gateway (or the reverse) would take fake payments as real, or real ones nowhere.
+    if (isSandboxKey(input.provider, key) !== (input.mode === "sandbox")) return "keyMode";
+  } else if (!existing?.hasKey) return "key";
+
+  const secret = input.apiSecret.trim();
+  if (secret) {
+    if (!credential(secret)) return "secret";
+  } else if (!existing?.hasSecret) return "secret";
+
+  const token = input.token.trim();
+  if (token && !CALLBACK_TOKEN_RULE.test(token)) return "token";
+
+  // Sandbox payments are not real money: only listed testers may use a sandbox gateway, and live ones have no list.
+  const testers = parseTesters(input.testers);
+  if (testers === null || (input.mode === "live" ? testers.length > 0 : testers.length === 0)) return "testers";
+
+  if (!baht(input.minBaht) || !baht(input.maxBaht)) return "limits";
+  if (input.maxBaht > 0 && input.minBaht > input.maxBaht) return "limits";
+  return null;
+}

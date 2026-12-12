@@ -34,6 +34,7 @@ export const shell: typeof th = {
     profile: "Profile",
     security: "Account security",
     lobby: "Lobby games",
+    payments: "Payment gateways",
   },
   denied: {
     title: "No access to this page",

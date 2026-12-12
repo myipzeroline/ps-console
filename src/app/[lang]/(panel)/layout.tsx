@@ -19,6 +19,7 @@ import { q1 } from "@/server/db";
 import { requireEmployeeAllowingPasswordChange } from "@/server/data/admin";
 import { can } from "@/server/services/employee-auth";
 import { getEmployee, needsTotpSetup } from "@/server/session";
+import { memberSiteUrl } from "@/server/member-site";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
@@ -26,18 +27,6 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: t.admin.shell.title, template: fmt(t.admin.shell.titleTemplate, { brand: t.common.brand }) },
     robots: { index: false, follow: false },
   };
-}
-
-/** Public address of the member site, shown as a "view site" link. Only http(s) values are used; unset hides the link. */
-function memberSiteUrl(): string | null {
-  const raw = process.env.MEMBER_SITE_URL?.trim();
-  if (!raw) return null;
-  try {
-    const u = new URL(raw);
-    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
-  } catch {
-    return null;
-  }
 }
 
 async function navState(): Promise<NavState | null> {

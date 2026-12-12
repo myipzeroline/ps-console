@@ -31,6 +31,15 @@ export interface DepositRow {
   confirmed_at: number | null;
   reviewed_at: number | null;
   reviewed_by: number | null;
+  /** migration 17: "gateway" deposits are paid through a payment gateway and credited by the scheduler */
+  method?: "bank" | "gateway";
+  gateway_id?: number | null;
+  gateway_ref?: string | null;
+  gateway_txn_id?: string | null;
+  /** the gateway's own status word (success, refunded, …) */
+  gateway_status?: string | null;
+  pay_url?: string | null;
+  gateway_checked_at?: number | null;
 }
 
 export interface Deposit {
@@ -84,12 +93,23 @@ async function promotionProblem(userId: number, promotionId: number, amount: num
   return null;
 }
 
-export async function approveDeposit(depositId: number, actorId: number | null, now = Date.now(), ip: string | null = null): Promise<{ ok: true } | Fail> {
+/**
+ * Credit a deposit. `gateway`: the payment gateway confirmed the payment (scheduler, no staff member),
+ * which may come after the deposit expired: a payin verified late is still money received.
+ */
+export async function approveDeposit(
+  depositId: number,
+  actorId: number | null,
+  now = Date.now(),
+  ip: string | null = null,
+  opts: { gateway?: boolean } = {},
+): Promise<{ ok: true } | Fail> {
   const e = await errorsT();
   return tx(async () => {
     const d = await q1<DepositRow>("SELECT * FROM deposits WHERE id = ? FOR UPDATE", depositId);
     if (!d) return { ok: false as const, error: e.wallet.depositNotFound };
-    if (d.status !== "pending" && d.status !== "awaiting") return { ok: false as const, error: e.wallet.alreadyProcessed };
+    const late = opts.gateway === true && d.status === "expired" && d.method === "gateway";
+    if (d.status !== "pending" && d.status !== "awaiting" && !late) return { ok: false as const, error: e.wallet.alreadyProcessed };
     const ref = `DP${String(d.id).padStart(6, "0")}`;
     await q1("SELECT id FROM users WHERE id = ? FOR UPDATE", d.user_id);
     await move(d.user_id, "balance", d.amount, "deposit", { ref, note: "ฝากเงิน", now, actorId });
@@ -147,8 +167,9 @@ export async function rejectDeposit(
   });
 }
 
+/** Bank-transfer deposits nobody confirmed in time. Gateway deposits close on the gateway's word (payments.ts). */
 export async function expireDeposits(now = Date.now()) {
-  return (await run("UPDATE deposits SET status = 'expired' WHERE status = 'awaiting' AND expires_at < ?", now)).changes;
+  return (await run("UPDATE deposits SET status = 'expired' WHERE status = 'awaiting' AND expires_at < ? AND method = 'bank'", now)).changes;
 }
 
 export interface WithdrawalRow {

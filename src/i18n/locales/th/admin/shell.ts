@@ -33,6 +33,7 @@ export const shell = {
     profile: "โปรไฟล์",
     security: "ความปลอดภัยบัญชี",
     lobby: "เกมหน้าเว็บ",
+    payments: "ช่องทางชำระเงิน",
   },
   denied: {
     title: "ไม่มีสิทธิ์เข้าหน้านี้",

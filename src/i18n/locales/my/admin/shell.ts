@@ -34,6 +34,7 @@ export const shell: typeof th = {
     profile: "ပရိုဖိုင်",
     security: "အကောင့် လုံခြုံရေး",
     lobby: "ဝဘ်ဆိုက်ဂိမ်းများ",
+    payments: "ငွေပေးချေမှုလမ်းကြောင်းများ",
   },
   denied: {
     title: "ဤစာမျက်နှာသို့ ဝင်ခွင့်မရှိပါ",

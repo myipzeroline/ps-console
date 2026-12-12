@@ -44,6 +44,8 @@ import { gameBalanceOf, pullFromGame, pushToGame, reconcileTransfers, type PushO
 import { gameStep, pussy888Ready } from "@/server/pussy888";
 import { lobbyGameProblem } from "@/domain/lobby";
 import { deleteLobbyGame, moveLobbyGame, saveLobbyGame, setLobbyGameImage } from "@/server/services/lobby";
+import type { GatewayInput } from "@/domain/payment-gateways";
+import { archiveGateway, checkGateway, renewGatewayToken, saveGateway, type GatewaySaveError } from "@/server/services/payment-gateways";
 
 const done = (message: string): ActionResult => {
   refresh();
@@ -307,6 +309,82 @@ export async function adjustBankAccountAction(id: number, amountBaht: number, re
   return r.ok
     ? done(fmt(g.e.admin.bankAdjusted, { amount: `${amount > 0 ? "+" : ""}${formatBaht(amount)}` }))
     : { ok: false, error: bankMessage(g.e, r.error) };
+}
+
+/* ---------- payment gateways ---------- */
+
+const gatewayMessage = (e: Dict["errors"], error: GatewaySaveError): string =>
+  ({
+    provider: e.admin.gatewayProvider,
+    name: e.admin.gatewayName,
+    mode: e.admin.gatewayMode,
+    key: e.admin.gatewayKey,
+    keyMode: e.admin.gatewayKeyMode,
+    secret: e.admin.gatewaySecret,
+    token: e.admin.gatewayToken,
+    testers: e.admin.gatewayTesters,
+    limits: e.admin.gatewayLimits,
+    notFound: e.admin.gatewayNotFound,
+    tokenTaken: e.admin.gatewayTokenTaken,
+    noSecretKey: e.admin.gatewayNoSecretKey,
+  })[error];
+
+/** The form's fields as the service expects them; anything missing or of the wrong type becomes blank. */
+function gatewayInput(raw: unknown): GatewayInput {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const text = (k: string, max: number) => (typeof r[k] === "string" ? (r[k] as string).slice(0, max) : "");
+  const num = (k: string) => (typeof r[k] === "number" ? (r[k] as number) : Number.NaN);
+  return {
+    provider: text("provider", 40),
+    name: text("name", 100),
+    mode: text("mode", 20),
+    apiKey: text("apiKey", 400),
+    apiSecret: text("apiSecret", 400),
+    token: text("token", 100),
+    testers: text("testers", 2000),
+    minBaht: num("minBaht"),
+    maxBaht: num("maxBaht"),
+    active: r.active === true,
+    sort: num("sort"),
+  };
+}
+
+export async function saveGatewayAction(id: number | null, input: GatewayInput): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  if (id !== null && !isId(id)) return { ok: false, error: g.e.admin.gatewayNotFound };
+  const r = await saveGateway(id, gatewayInput(input), { id: g.viewer.id, ip: g.ip });
+  return r.ok ? done(g.e.admin.gatewaySaved) : { ok: false, error: gatewayMessage(g.e, r.error) };
+}
+
+export async function renewGatewayTokenAction(id: number): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id)) return { ok: false, error: g.e.admin.gatewayNotFound };
+  const r = await renewGatewayToken(id, { id: g.viewer.id, ip: g.ip });
+  return r.ok ? done(g.e.admin.gatewayTokenRenewed) : { ok: false, error: g.e.admin.gatewayNotFound };
+}
+
+export async function archiveGatewayAction(id: number): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id)) return { ok: false, error: g.e.admin.gatewayNotFound };
+  const r = await archiveGateway(id, { id: g.viewer.id, ip: g.ip });
+  return r.ok ? done(g.e.admin.gatewayArchived) : { ok: false, error: g.e.admin.gatewayNotFound };
+}
+
+/** Try the stored keys against the gateway (no money moves); the page shows the answer afterwards too. */
+export async function checkGatewayAction(id: number): Promise<ActionResult> {
+  const g = await gate("banks.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id)) return { ok: false, error: g.e.admin.gatewayNotFound };
+  if (!limitLocal(`gateway-check:${g.viewer.id}`, 10, 60_000).ok) return { ok: false, error: g.e.generic.tooFast };
+  const r = await checkGateway(id);
+  refresh();
+  if (r.ok) return { ok: true, message: fmt(g.e.admin.gatewayCheckOk, { org: r.org || "-" }) };
+  if (r.code === "notFound") return { ok: false, error: g.e.admin.gatewayNotFound };
+  if (r.code === "noKeys") return { ok: false, error: g.e.admin.gatewayNoKeys };
+  return { ok: false, error: fmt(g.e.admin.gatewayCheckFail, { error: r.message ? `${r.code}: ${r.message}` : r.code }) };
 }
 
 /* ---------- finance ---------- */

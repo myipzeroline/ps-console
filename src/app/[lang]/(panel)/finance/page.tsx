@@ -173,6 +173,8 @@ async function FinanceBody() {
                   <span className="block text-xs text-ink-3">{d.reviewed_at ? formatDateTime(d.reviewed_at, lang) : "-"}</span>
                 </span>
                 <span className="flex items-center gap-2">
+                  {d.method === "gateway" && <Badge tone="brand">{f.qr}</Badge>}
+                  {d.gateway_mode === "sandbox" && <Badge tone="warning">{f.sandbox}</Badge>}
                   <Money satang={d.amount} />
                   <Badge tone={d.status === "approved" ? "success" : "danger"}>{d.status === "approved" ? f.approved : f.rejected}</Badge>
                 </span>

@@ -34,6 +34,7 @@ export const shell: typeof th = {
     profile: "ໂປຣໄຟລ໌",
     security: "ຄວາມປອດໄພບັນຊີ",
     lobby: "ເກມໜ້າເວັບ",
+    payments: "ຊ່ອງທາງຊຳລະເງິນ",
   },
   denied: {
     title: "ບໍ່ມີສິດເຂົ້າໜ້ານີ້",

@@ -362,10 +362,68 @@ export const MIGRATIONS: Migration[] = [
       lobbySeed(),
     ],
   },
+  {
+    version: 17,
+    name: "payment gateways",
+    statements: [
+      // Keys are sealed (src/server/payments/secret.ts); callback_token is the random part of our callback addresses.
+      `CREATE TABLE IF NOT EXISTS payment_gateways (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        provider VARCHAR(30) NOT NULL,
+        name VARCHAR(60) NOT NULL,
+        mode ENUM('sandbox','live') NOT NULL,
+        api_key TEXT NULL,
+        api_secret TEXT NULL,
+        callback_token VARCHAR(64) NOT NULL,
+        testers VARCHAR(600) NULL,
+        min_amount BIGINT NOT NULL DEFAULT 0,
+        max_amount BIGINT NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 0,
+        sort INT NOT NULL DEFAULT 0,
+        checked_at BIGINT NULL,
+        check_result VARCHAR(255) NULL,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        archived_at BIGINT NULL,
+        UNIQUE KEY payment_gateways_token (callback_token),
+        KEY payment_gateways_list (active, sort)
+      ) ${T}`,
+      // Callbacks as the member site received them (verified); the scheduler here acts on them. One row per transaction and status.
+      `CREATE TABLE IF NOT EXISTS payment_events (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        gateway_id INT NOT NULL,
+        kind ENUM('payin','payout') NOT NULL,
+        txn_id VARCHAR(64) NOT NULL,
+        status VARCHAR(30) NOT NULL,
+        merchant_ref VARCHAR(80) NULL,
+        body MEDIUMTEXT NOT NULL,
+        request_id VARCHAR(100) NULL,
+        received_at BIGINT NOT NULL,
+        processed_at BIGINT NULL,
+        result VARCHAR(255) NULL,
+        UNIQUE KEY payment_events_once (gateway_id, kind, txn_id, status),
+        KEY payment_events_todo (processed_at, id)
+      ) ${T}`,
+      `ALTER TABLE deposits
+        ADD COLUMN IF NOT EXISTS method ENUM('bank','gateway') NOT NULL DEFAULT 'bank',
+        ADD COLUMN IF NOT EXISTS gateway_id INT NULL,
+        ADD COLUMN IF NOT EXISTS gateway_ref VARCHAR(80) NULL,
+        ADD COLUMN IF NOT EXISTS gateway_txn_id VARCHAR(64) NULL,
+        ADD COLUMN IF NOT EXISTS gateway_status VARCHAR(20) NULL,
+        ADD COLUMN IF NOT EXISTS pay_url VARCHAR(2048) NULL,
+        ADD COLUMN IF NOT EXISTS gateway_checked_at BIGINT NULL`,
+      "ALTER TABLE deposits ADD UNIQUE KEY IF NOT EXISTS deposits_gateway_ref (gateway_ref)",
+      "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_gateway_txn (gateway_id, gateway_txn_id)",
+      "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_method (method, status)",
+      "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_gateway_check (method, gateway_checked_at)",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */
 export const APP_TABLES = [
+  "payment_events",
+  "payment_gateways",
   "lobby_games",
   "member_levels",
   "member_redemptions",

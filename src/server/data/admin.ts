@@ -313,8 +313,9 @@ export async function getFinanceQueues() {
     q<Joined<WithdrawalRow>>(
       `SELECT w.*, ${withUser} FROM withdrawals w JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.created_at LIMIT 200`,
     ),
-    q<Joined<DepositRow>>(
-      `SELECT d.*, ${withUser} FROM deposits d JOIN users u ON u.id = d.user_id WHERE d.status IN ('approved','rejected') ORDER BY d.reviewed_at DESC LIMIT 15`,
+    q<Joined<DepositRow & { gateway_mode: string | null }>>(
+      `SELECT d.*, g.mode AS gateway_mode, ${withUser} FROM deposits d JOIN users u ON u.id = d.user_id LEFT JOIN payment_gateways g ON g.id = d.gateway_id
+       WHERE d.status IN ('approved','rejected') ORDER BY d.reviewed_at DESC LIMIT 15`,
     ),
     q<Joined<WithdrawalRow>>(
       `SELECT w.*, ${withUser} FROM withdrawals w JOIN users u ON u.id = w.user_id WHERE w.status IN ('approved','rejected') ORDER BY w.reviewed_at DESC LIMIT 15`,

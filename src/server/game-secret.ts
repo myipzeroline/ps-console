@@ -12,7 +12,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } 
 const IV = 12;
 const TAG = 16;
 
-function key(): Buffer | null {
+/** The 32-byte key behind GAME_SECRET_KEY, or null when it is unset or too short (payment-gateway secrets derive their own key from it). */
+export function masterKey(): Buffer | null {
   const raw = process.env.GAME_SECRET_KEY?.trim();
   if (!raw) return null;
   // 64 hex characters are used as they are; anything else (at least 32 characters) is hashed.
@@ -20,10 +21,10 @@ function key(): Buffer | null {
   return raw.length >= 32 ? createHash("sha256").update(raw).digest() : null;
 }
 
-export const gameSecretReady = () => key() !== null;
+export const gameSecretReady = () => masterKey() !== null;
 
 export function sealPassword(userId: number, password: string): string {
-  const k = key();
+  const k = masterKey();
   if (!k) throw new Error("GAME_SECRET_KEY is not set (64 hex characters: openssl rand -hex 32)");
   const iv = randomBytes(IV);
   const cipher = createCipheriv("aes-256-gcm", k, iv).setAAD(Buffer.from(`game:${userId}`));
@@ -33,7 +34,7 @@ export function sealPassword(userId: number, password: string): string {
 
 /** The password, or null when it cannot be read (no key, another key, or tampered). */
 export function openPassword(userId: number, sealed: string | null): string | null {
-  const k = key();
+  const k = masterKey();
   if (!k || !sealed?.startsWith("v1.")) return null;
   try {
     const bytes = Buffer.from(sealed.slice(3), "base64");

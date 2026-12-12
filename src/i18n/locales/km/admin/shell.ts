@@ -34,6 +34,7 @@ export const shell: typeof th = {
     profile: "ប្រវត្តិរូប",
     security: "សុវត្ថិភាពគណនី",
     lobby: "ហ្គេមលើគេហទំព័រ",
+    payments: "ច្រកទូទាត់ប្រាក់",
   },
   denied: {
     title: "គ្មានសិទ្ធិចូលទំព័រនេះ",

@@ -1,0 +1,160 @@
+import "server-only";
+import { io } from "next/cache";
+import { maskPhone } from "@/domain/banks";
+import { q, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
+import { gameSecretReady } from "@/server/game-secret";
+import { memberSiteUrl } from "@/server/member-site";
+import { PROVIDER_IDS, providerOf, type CheckResult } from "@/server/payments/providers";
+import { openGatewaySecret } from "@/server/payments/secret";
+import { can } from "@/server/services/employee-auth";
+import { requireEmployee } from "@/server/session";
+
+export interface GatewayView {
+  id: number;
+  provider: string;
+  providerLabel: string;
+  name: string;
+  mode: "sandbox" | "live";
+  active: boolean;
+  sort: number;
+  /** whole baht, 0 = the provider's own range (defaultMinBaht–defaultMaxBaht) */
+  minBaht: number;
+  maxBaht: number;
+  defaultMinBaht: number;
+  defaultMaxBaht: number;
+  testers: string;
+  /** "…1a2b" of the stored API key; null when none can be read */
+  keyHint: string | null;
+  hasSecret: boolean;
+  token: string;
+  /** full addresses when MEMBER_SITE_URL is set, else the paths */
+  callback: { payin: string; payout: string };
+  checkedAt: number | null;
+  check: CheckResult | null;
+}
+
+export interface GatewayDepositView {
+  id: number;
+  userId: number;
+  member: string;
+  phone: string;
+  amount: number;
+  status: string;
+  gatewayStatus: string | null;
+  gatewayName: string | null;
+  sandbox: boolean;
+  createdAt: number;
+}
+
+type Row = {
+  id: number;
+  provider: string;
+  name: string;
+  mode: "sandbox" | "live";
+  api_key: string | null;
+  api_secret: string | null;
+  callback_token: string;
+  testers: string | null;
+  min_amount: number;
+  max_amount: number;
+  active: number;
+  sort: number;
+  checked_at: number | null;
+  check_result: string | null;
+};
+
+function readCheck(raw: string | null): CheckResult | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as CheckResult;
+    return typeof v === "object" && v !== null && typeof v.ok === "boolean" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getPaymentsPage() {
+  const viewer = await requireEmployee("banks.view");
+  await io();
+  const site = memberSiteUrl();
+  const base = site ? site.replace(/\/+$/, "") : "";
+  const rows = await tolerateMissingTable(
+    () =>
+      q<Row>(
+        "SELECT id, provider, name, mode, api_key, api_secret, callback_token, testers, min_amount, max_amount, active, sort, checked_at, check_result FROM payment_gateways WHERE archived_at IS NULL ORDER BY sort, id",
+      ),
+    [],
+  );
+  const gateways: GatewayView[] = rows.map((r) => {
+    const key = openGatewaySecret(r.id, "api_key", r.api_key);
+    const path = (kind: "payin" | "payout") => `/api/payments/${r.provider}/${kind}/${r.callback_token}`;
+    return {
+      id: r.id,
+      provider: r.provider,
+      providerLabel: providerOf(r.provider)?.label ?? r.provider,
+      name: r.name,
+      mode: r.mode,
+      active: Number(r.active) === 1,
+      sort: Number(r.sort),
+      minBaht: Number(r.min_amount) / 100,
+      maxBaht: Number(r.max_amount) / 100,
+      defaultMinBaht: (providerOf(r.provider)?.limits.min ?? 0) / 100,
+      defaultMaxBaht: (providerOf(r.provider)?.limits.max ?? 0) / 100,
+      testers: (r.testers ?? "").split(",").filter(Boolean).join(", "),
+      keyHint: key ? `…${key.slice(-4)}` : null,
+      hasSecret: openGatewaySecret(r.id, "api_secret", r.api_secret) !== null,
+      token: r.callback_token,
+      callback: { payin: `${base}${path("payin")}`, payout: `${base}${path("payout")}` },
+      checkedAt: r.checked_at === null ? null : Number(r.checked_at),
+      check: readCheck(r.check_result),
+    };
+  });
+  const fullPhone = can(viewer, "members.contact");
+  // Before migration 17 there is neither the table nor the deposit columns.
+  const recent = await tolerateMissingTable(
+    () =>
+      tolerateMissingColumn(() => q<{
+        id: number;
+        user_id: number;
+        amount: number;
+        status: string;
+        gateway_status: string | null;
+        created_at: number;
+        g_name: string | null;
+        g_mode: string | null;
+        u_name: string;
+        u_phone: string | null;
+      }>(
+        `SELECT d.id, d.user_id, d.amount, d.status, d.gateway_status, d.created_at, g.name AS g_name, g.mode AS g_mode, u.name AS u_name, u.phone AS u_phone
+         FROM deposits d JOIN users u ON u.id = d.user_id LEFT JOIN payment_gateways g ON g.id = d.gateway_id
+         WHERE d.method = 'gateway' ORDER BY d.id DESC LIMIT 30`,
+      ), []),
+    [],
+  );
+  return {
+    can: { manage: can(viewer, "banks.manage") },
+    secretReady: gameSecretReady(),
+    /** the member site's address, or null when MEMBER_SITE_URL is unset */
+    site,
+    https: site?.startsWith("https://") ?? false,
+    providers: PROVIDER_IDS.map((id) => {
+      const provider = providerOf(id);
+      return { id, label: provider?.label ?? id, min: (provider?.limits.min ?? 0) / 100, max: (provider?.limits.max ?? 0) / 100 };
+    }),
+    gateways,
+    recent: recent.map(
+      (d): GatewayDepositView => ({
+        id: d.id,
+        userId: d.user_id,
+        member: d.u_name,
+        phone: fullPhone ? (d.u_phone ?? "") : maskPhone(d.u_phone),
+        amount: Number(d.amount),
+        status: d.status,
+        gatewayStatus: d.gateway_status,
+        gatewayName: d.g_name,
+        sandbox: d.g_mode === "sandbox",
+        createdAt: Number(d.created_at),
+      }),
+    ),
+  };
+}
