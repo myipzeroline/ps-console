@@ -50,7 +50,7 @@ import { saveTicker } from "@/server/services/ticker";
 import { dismissNotice, linkNotice } from "@/server/services/bank-notices";
 import { retryTelegram, saveTelegram, testTelegram, type TelegramInput } from "@/server/services/telegram";
 import { sendWithdrawalToGateway } from "@/server/services/payouts";
-import { agentCovers, agentCredit, agentLow } from "@/server/services/agent-credit";
+import { agentCovers, agentView, type AgentView } from "@/server/services/agent-credit";
 import { archiveGateway, checkGateway, renewGatewayToken, saveGateway, setGatewayLogo, type GatewaySaveError } from "@/server/services/payment-gateways";
 
 const done = (message: string): ActionResult => {
@@ -412,15 +412,12 @@ export async function adjustBankAccountAction(id: number, amountBaht: number, re
  * What the back office's alert poller asks every 15 seconds: requests waiting for staff and the agent's
  * credit. The poller is only mounted for staff who can open the finance page.
  */
-export async function staffAlertsAction(): Promise<{ ok: true; deposits: number; withdrawals: number; agent: number | null; agentLow: boolean } | { ok: false }> {
+/** What the header watches: requests waiting for staff, and the agent's credit (one shared reading, not a pussy888 call per tab). */
+export async function staffAlertsAction(): Promise<{ ok: true; deposits: number; withdrawals: number; agent: AgentView } | { ok: false }> {
   const g = await gate("finance.view");
   if ("refusal" in g) return { ok: false };
-  const [counts, waiting, agent] = await Promise.all([
-    pendingCounts(),
-    q1<{ s: number | null }>("SELECT SUM(amount) AS s FROM deposits WHERE status = 'pending'"),
-    agentCredit().catch(() => null),
-  ]);
-  return { ok: true, ...counts, agent, agentLow: agent !== null && agentLow(agent, Number(waiting?.s ?? 0)) };
+  const counts = await pendingCounts();
+  return { ok: true, deposits: counts.deposits, withdrawals: counts.withdrawals, agent: await agentView(counts.depositSum) };
 }
 
 /* ---------- bank list ---------- */
@@ -653,7 +650,7 @@ export async function reviewWithdrawalAction(id: number, approve: boolean, note 
   return done(withGame(g.e.admin.withdrawRejected, game));
 }
 
-/* ---------- promotions, vouchers, news ---------- */
+/* ---------- promotions and vouchers ---------- */
 
 const promoSchema = z.object({
   title: z.string().trim().min(2).max(80),
@@ -767,57 +764,6 @@ export async function toggleVoucherAction(id: number, active: boolean): Promise<
   await run("UPDATE vouchers SET active = ? WHERE id = ?", active ? 1 : 0, id);
   await audit(g.viewer.id, "voucher.toggle", `voucher:${id}`, { active }, Date.now(), g.ip);
   return done(active ? g.e.admin.voucherOn : g.e.admin.voucherOff);
-}
-
-export async function saveNewsAction(
-  id: number | null,
-  input: { title: string; body: string; pinned: boolean; published: boolean; i18n?: unknown },
-): Promise<ActionResult> {
-  const g = await gate("content.manage");
-  if ("refusal" in g) return g.refusal;
-  const title = String(input?.title ?? "")
-    .trim()
-    .slice(0, 120);
-  const body = String(input?.body ?? "")
-    .trim()
-    .slice(0, 5000);
-  if (title.length < 2 || body.length < 2) return { ok: false, error: g.e.admin.newsRequired };
-  const translations = json.str(cleanContentI18n(input.i18n, { title: 120, body: 5000 }));
-  if (id === null) {
-    await run(
-      "INSERT INTO news (title, body, pinned, published, i18n, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      title,
-      body,
-      input.pinned ? 1 : 0,
-      input.published ? 1 : 0,
-      translations,
-      Date.now(),
-    );
-  } else {
-    if (!isId(id)) return { ok: false, error: g.e.admin.newsNotFound };
-    await run(
-      "UPDATE news SET title = ?, body = ?, pinned = ?, published = ?, i18n = ? WHERE id = ?",
-      title,
-      body,
-      input.pinned ? 1 : 0,
-      input.published ? 1 : 0,
-      translations,
-      id,
-    );
-  }
-  contentChanged();
-  await audit(g.viewer.id, id === null ? "news.create" : "news.update", id === null ? null : `news:${id}`, { title }, Date.now(), g.ip);
-  return done(g.e.admin.newsSaved);
-}
-
-export async function deleteNewsAction(id: number): Promise<ActionResult> {
-  const g = await gate("content.manage");
-  if ("refusal" in g) return g.refusal;
-  if (!isId(id)) return { ok: false, error: g.e.admin.newsNotFound };
-  await run("DELETE FROM news WHERE id = ?", id);
-  contentChanged();
-  await audit(g.viewer.id, "news.delete", `news:${id}`, undefined, Date.now(), g.ip);
-  return done(g.e.admin.newsDeleted);
 }
 
 /* ---------- site settings and theme ---------- */

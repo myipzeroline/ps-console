@@ -12,6 +12,8 @@ import type { Dict } from "@/i18n/dictionaries";
 import { fmt, formatDayMonth, formatNumber } from "@/i18n/format";
 import { serverI18n } from "@/i18n/server";
 import { requireEmployee } from "@/server/session";
+import { redact } from "@/domain/redact";
+import { pussy888Hidden } from "@/server/pussy888";
 
 export type ColumnKind = "text" | "int" | "baht" | "pct" | "datetime" | "date";
 export interface ReportColumn {
@@ -139,6 +141,7 @@ async function transfers(r: DateRange, viewer: Employee, R: ReportsDict): Promis
     r.endMs,
   );
   const full = can(viewer, "members.contact");
+  const hidden = pussy888Hidden();
   const STATUS: Record<string, string> = R.transfers.status;
   const REASON: Record<string, string> = R.transfers.reasons;
   return {
@@ -171,7 +174,7 @@ async function transfers(r: DateRange, viewer: Employee, R: ReportsDict): Promis
         status: STATUS[x.status] ?? x.status,
         after: x.game_balance === null ? null : Number(x.game_balance),
         staff: x.staff ?? "",
-        message: x.status === "done" ? "" : (x.message ?? ""),
+        message: x.status === "done" ? "" : (redact(x.message, hidden) ?? ""),
       };
     }),
     truncated: rows.length > MAX_ROWS,

@@ -39,10 +39,10 @@ async function GameBody() {
       <section aria-label={ga.connection} className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface px-4 py-3">
         <div className="mr-auto text-sm">
           <p className={data.configured ? "font-medium" : "font-medium text-warning"}>
-            {data.configured ? fmt(ga.ready, { agent: data.agentName ?? "-", host: data.apiUrl ?? "-" }) : ga.missing}
+            {data.configured ? ga.ready : ga.missing}
           </p>
           {data.bahtPerCredit && <p className="text-ink-2">{fmt(ga.rate, { baht: data.bahtPerCredit, credits: formatNumber(100 / data.bahtPerCredit) })}</p>}
-          {data.agent && !data.agent.ok && <p className="text-danger">{fmt(ga.agentError, { error: data.agent.error })}</p>}
+          {data.agent && !data.agent.ok && <p className="text-danger">{ga.agentError}</p>}
           {!data.secretReady && <p className="text-warning">{ga.secretMissing}</p>}
         </div>
       </section>

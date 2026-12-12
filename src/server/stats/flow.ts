@@ -124,20 +124,58 @@ export async function depositChannels(range: DateRange) {
 }
 
 /** QR payment requests made in the range (one gateway or all), by what became of them. */
+/** The note the member site writes on a QR deposit the member cancelled (the rest of the closed ones ran out of time). */
+const CANCELLED_NOTE = "ยกเลิกโดยสมาชิก";
+
 export async function gatewayRequests(range: DateRange, gatewayId?: number) {
-  const out = { paid: part(), waiting: part(), closed: part() };
+  const out = { paid: part(), waiting: part(), expired: part(), cancelled: part() };
   const rows = await tolerateMissingColumn(
     () =>
-      q<{ status: string; n: number; s: number | null }>(
-        `SELECT status, COUNT(*) AS n, SUM(amount) AS s FROM deposits
-         WHERE method = 'gateway' AND created_at >= ? AND created_at < ?${gatewayId ? " AND gateway_id = ?" : ""} GROUP BY status`,
+      q<{ status: string; cancelled: number | null; n: number; s: number | null }>(
+        `SELECT status, (status = 'rejected' OR note = ?) AS cancelled, COUNT(*) AS n, SUM(amount) AS s FROM deposits
+         WHERE method = 'gateway' AND created_at >= ? AND created_at < ?${gatewayId ? " AND gateway_id = ?" : ""} GROUP BY status, cancelled`,
+        CANCELLED_NOTE,
         range.startMs,
         range.endMs,
         ...(gatewayId ? [gatewayId] : []),
       ),
     [],
   );
-  for (const r of rows) add(r.status === "approved" ? out.paid : r.status === "awaiting" || r.status === "pending" ? out.waiting : out.closed, r.n, r.s);
+  for (const r of rows) {
+    const bucket = r.status === "approved" ? out.paid : r.status === "awaiting" || r.status === "pending" ? out.waiting : Number(r.cancelled) ? out.cancelled : out.expired;
+    add(bucket, r.n, r.s);
+  }
+  return out;
+}
+
+/**
+ * Withdrawals asked for in the range: paid, still waiting, refused; how long paying took on average
+ * (asked to paid); and how many went out through a payment gateway, with its fees.
+ */
+export async function withdrawalOutcomes(range: DateRange) {
+  const out = { paid: part(), waiting: part(), rejected: part(), payMs: null as number | null, gateway: { n: 0, fee: 0 } };
+  const rows = await q<{ status: string; n: number; s: number | null; t: number | null }>(
+    `SELECT status, COUNT(*) AS n, SUM(amount) AS s, AVG(CASE WHEN status = 'approved' AND reviewed_at >= created_at THEN reviewed_at - created_at END) AS t
+     FROM withdrawals WHERE created_at >= ? AND created_at < ? GROUP BY status`,
+    range.startMs,
+    range.endMs,
+  );
+  for (const r of rows) {
+    add(r.status === "approved" ? out.paid : r.status === "rejected" ? out.rejected : out.waiting, r.n, r.s);
+    if (r.status === "approved" && r.t !== null) out.payMs = Number(r.t);
+  }
+  const g = await tolerateMissingColumn(
+    async () =>
+      (
+        await q<{ n: number; fee: number | null }>(
+          "SELECT COUNT(*) AS n, SUM(payout_fee) AS fee FROM withdrawals WHERE payout_method = 'gateway' AND created_at >= ? AND created_at < ?",
+          range.startMs,
+          range.endMs,
+        )
+      )[0],
+    undefined,
+  );
+  out.gateway = { n: Number(g?.n ?? 0), fee: Number(g?.fee ?? 0) };
   return out;
 }
 

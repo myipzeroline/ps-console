@@ -147,9 +147,6 @@ export const people: typeof th = {
     paid: "Paid",
     qr: "Auto QR",
     sandbox: "Test",
-    agentCredit: "pussy888 agent credit left",
-    agentLow: "Running low: top up the agent before approving deposits",
-    agentUnknown: "The pussy888 agent credit cannot be read right now; deposits cannot be approved until it can",
   },
   staff: {
     title: "Staff & permissions",
@@ -288,7 +285,7 @@ export const people: typeof th = {
       gap: "an entry was deleted",
       link: "entries were reordered",
       hash: "an entry was edited",
-      copy: "does not match the MongoDB copy",
+      copy: "does not match the backup copy",
       missing: "the newest entries are missing from the main database",
     },
     actions: {

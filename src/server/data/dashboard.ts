@@ -6,16 +6,11 @@ import { BKK_OFFSET_MS } from "@/core/rules/time";
 import { q, q1 } from "@/server/db";
 import { can } from "@/server/services/employee-auth";
 import type { Locale } from "@/i18n/config";
-import type { Dict } from "@/i18n/dictionaries";
-import { fmt, formatDayMonth } from "@/i18n/format";
+import { formatDayMonth } from "@/i18n/format";
 import { getI18n } from "@/i18n/rsc";
-import { schedulerState } from "@/server/services/scheduler";
-import { mongoPing } from "@/server/mongo";
-import { getAgent, pussy888Config } from "@/server/pussy888";
-import { lastStatsSync, SYNC_EVERY } from "@/server/services/game-stats";
 import { seriesOf, sumGame, sumMoney, sumTx, AFFILIATE_TYPES, CASHBACK_TYPES } from "@/server/stats/derive";
 import { rangeStats, type RangeStats } from "@/server/stats/store";
-import { depositChannels, gatewayPayouts, gatewayRequests, lineMatches, moneyFlow, noticesToReview } from "@/server/stats/flow";
+import { depositChannels, gatewayRequests, lineMatches, moneyFlow, noticesToReview, withdrawalOutcomes } from "@/server/stats/flow";
 import { requireEmployee } from "@/server/session";
 
 /** Play over the range from pussy888's daily reports (see server/stats). */
@@ -81,84 +76,20 @@ async function liabilities() {
   return { balance: r?.b ?? 0, cashback: r?.c ?? 0, affiliate: r?.a ?? 0, members: r?.n ?? 0 };
 }
 
-export interface HealthCheck {
-  id: string;
-  label: string;
-  state: "good" | "warning" | "critical";
-  detail: string;
-}
-
-/** The agent's credit and how long pussy888 took to say it; null when pussy888 is not configured. */
-async function agentProbe(): Promise<{ ok: true; balance: number; credits: number; ms: number } | { ok: false; error: string } | null> {
-  if (!pussy888Config()) return null;
-  const t0 = performance.now();
-  try {
-    const agent = await getAgent();
-    return { ok: true, balance: agent.balance, credits: agent.credits, ms: Math.round(performance.now() - t0) };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message.slice(0, 80) : "error" };
-  }
-}
-
-async function health(now: number, t: Dict, agent: Awaited<ReturnType<typeof agentProbe>>): Promise<HealthCheck[]> {
-  const c = t.admin.dashboard.checks;
-  const t0 = performance.now();
-  const ping = await q1<{ v: string }>("SELECT VERSION() AS v");
-  const dbMs = Math.round(performance.now() - t0);
-  const [mongo, sched, sync] = await Promise.all([
-    mongoPing(),
-    q1<{ value: string; updated_at: number }>("SELECT `value`, updated_at FROM system_status WHERE name = 'scheduler'"),
-    lastStatsSync(),
-  ]);
-  const schedAge = sched ? now - sched.updated_at : Infinity;
-  const local = schedulerState();
-  const mem = process.memoryUsage();
-  const syncAge = sync ? now - sync.at : Infinity;
-  return [
-    {
-      id: "db",
-      label: c.db,
-      state: dbMs < 50 ? "good" : dbMs < 250 ? "warning" : "critical",
-      detail: fmt(c.dbDetail, { version: ping?.v?.split("-")[0] ?? "MariaDB", ms: dbMs }),
-    },
-    {
-      id: "game",
-      label: c.game,
-      state: !agent ? "critical" : agent.ok ? (agent.ms < 1000 ? "good" : "warning") : "critical",
-      detail: !agent ? c.gameOff : agent.ok ? fmt(c.gameDetail, { ms: agent.ms }) : fmt(c.gameDown, { error: agent.error }),
-    },
-    {
-      id: "sync",
-      label: c.sync,
-      state: syncAge < 3 * SYNC_EVERY ? (sync && sync.failed > 0 ? "warning" : "good") : "warning",
-      detail: sync ? fmt(c.syncDetail, { m: Math.max(0, Math.round(syncAge / 60_000)), n: sync.players }) : c.syncNever,
-    },
-    {
-      id: "mongo",
-      label: c.mongo,
-      state: mongo.state === "up" ? (mongo.ms < 50 ? "good" : mongo.ms < 250 ? "warning" : "critical") : mongo.state === "off" ? "warning" : "critical",
-      detail: mongo.state === "up" ? fmt(c.mongoDetail, { version: mongo.version, ms: mongo.ms }) : mongo.state === "off" ? c.mongoOff : c.mongoDown,
-    },
-    {
-      id: "scheduler",
-      label: c.scheduler,
-      state: schedAge < 90_000 ? "good" : schedAge < 300_000 ? "warning" : "critical",
-      detail: Number.isFinite(schedAge) ? `${fmt(c.schedulerDetail, { s: Math.round(schedAge / 1000) })}${local.running ? "" : c.notHere}` : c.never,
-    },
-    {
-      id: "app",
-      label: c.app,
-      state: mem.rss < 1.5 * 1024 ** 3 ? "good" : "warning",
-      detail: fmt(c.appDetail, { version: process.version, mb: Math.round(mem.rss / 1024 ** 2), h: Math.round(process.uptime() / 3600) }),
-    },
-  ];
+/**
+ * Whether the automatic jobs (crediting paid QR deposits, matching bank notices, pushing credit into
+ * games) have run in the last 5 minutes. Only a problem is shown, never the machinery.
+ */
+async function jobsStalled(now: number): Promise<boolean> {
+  const r = await q1<{ updated_at: number }>("SELECT updated_at FROM system_status WHERE name = 'scheduler'");
+  return !r || now - Number(r.updated_at) > 5 * 60_000;
 }
 
 const change = (now: number, before: number) => (before === 0 ? (now === 0 ? 0 : null) : (now - before) / Math.abs(before));
 
 export async function getDashboard(input: { period?: string; from?: string; to?: string }) {
   const viewer = await requireEmployee("dashboard.view");
-  const { lang, t } = await getI18n();
+  const { lang } = await getI18n();
   await io();
   const now = Date.now();
   const range = resolveRange(input, now) ?? resolveRange({ period: "today" }, now)!;
@@ -171,32 +102,33 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
   };
 
   const needStats = show.money || show.finance || show.members;
-  const [stats, statsPrev] = needStats ? await Promise.all([rangeStats(range, now), rangeStats(prev, now)]) : [null, null];
-  const [game, gamePrev, players, queue, owed, agent] = await Promise.all([
+  const showFlow = show.money || show.finance;
+  // Everything that does not need the range's statistics is asked at the same time as them: each query is a
+  // round trip to the database, and these do not wait on each other.
+  const [[stats, statsPrev], [queue, owed, stalled], [flow, channels, requests, outs, line, notices]] = await Promise.all([
+    needStats ? Promise.all([rangeStats(range, now), rangeStats(prev, now)]) : Promise.resolve([null, null] as const),
+    Promise.all([show.finance || show.money || show.game ? queues() : null, show.money ? liabilities() : null, jobsStalled(now)]),
+    // Money in and out against what usually happens, and how it came in and went out.
+    showFlow
+      ? Promise.all([
+          moneyFlow(range, now, (ms) => formatDayMonth(ms, lang)),
+          depositChannels(range),
+          gatewayRequests(range),
+          withdrawalOutcomes(range),
+          lineMatches(range),
+          noticesToReview(),
+        ])
+      : Promise.resolve([null, null, null, null, null, null] as const),
+  ]);
+  const [game, gamePrev, players] = await Promise.all([
     show.money && stats ? gameTotals(stats) : null,
     show.money && statsPrev ? gameTotals(statsPrev) : null,
     show.money && stats ? topPlayers(stats) : null,
-    show.finance || show.money || show.game ? queues() : null,
-    show.money ? liabilities() : null,
-    agentProbe(),
   ]);
-  const checks = await health(now, t, agent);
   const costs = show.money && stats ? rewardCosts(stats) : null;
   const money = (show.finance || show.members) && stats ? moneyTotals(stats) : null;
   const moneyPrev = (show.finance || show.members) && statsPrev ? moneyTotals(statsPrev) : null;
   const chart = (show.money || show.finance) && stats ? series(range, stats, lang) : null;
-  // Money in and out against what usually happens, and how it came in and went out.
-  const showFlow = show.money || show.finance;
-  const [flow, channels, requests, payouts, line, notices] = showFlow
-    ? await Promise.all([
-        moneyFlow(range, now, (ms) => formatDayMonth(ms, lang)),
-        depositChannels(range),
-        gatewayRequests(range),
-        gatewayPayouts(range),
-        lineMatches(range),
-        noticesToReview(),
-      ])
-    : [null, null, null, null, null, null];
 
   const rewardTotal = costs ? costs.bonus + costs.voucher + costs.prizes + costs.cashback + costs.affiliate : 0;
   return {
@@ -213,8 +145,6 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
         players: change(game.players, gamePrev!.players),
       },
     },
-    /** the agent's credit on pussy888 (what deposits are paid into the game from) */
-    agent: show.game && agent?.ok ? { balance: agent.balance, credits: agent.credits } : null,
     costs: costs && { ...costs, total: rewardTotal },
     money: money && {
       ...money,
@@ -229,13 +159,15 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
     chart,
     flow,
     channels,
-    gateway: requests && payouts ? { requests, payouts } : null,
+    requests,
+    withdrawals: outs,
     line,
     notices,
     players,
     queue,
     owed,
-    health: checks,
+    /** the automatic jobs have not run for 5 minutes */
+    stalled,
     offset: BKK_OFFSET_MS,
   };
 }

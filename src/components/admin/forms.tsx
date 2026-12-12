@@ -21,14 +21,12 @@ import type { RewardSettings, SiteSettings, WalletSettings } from "@/server/cata
 import { imageSrc } from "@/domain/media-ref";
 import {
   createVoucherAction,
-  deleteNewsAction,
   resetMemberPasswordAction,
   reviewDepositAction,
   reviewWithdrawalAction,
   updateMemberAction,
   closeMemberAction,
   reopenMemberAction,
-  saveNewsAction,
   savePromotionAction,
   setPromotionImageAction,
   saveSettingsAction,
@@ -640,123 +638,6 @@ export function VoucherToggle({ id, code, active }: { id: number; code: string; 
     >
       {active ? pr.disable : pr.enable}
     </Button>
-  );
-}
-
-/* ---------- news ---------- */
-
-type News = {
-  id: number;
-  title: string;
-  body: string;
-  pinned: number;
-  published: number;
-  i18n?: Translations<"title" | "body">;
-};
-
-export function NewsEditor({ item }: { item: News | null }) {
-  const { t } = useI18n();
-  const ct = t.admin.content;
-  const nw = ct.news;
-  const ask = useConfirm();
-  const { pending, run } = useRun();
-  const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState<Locale>("th");
-  const [tr, setTr] = useState<Translations<"title" | "body">>(() => structuredClone(item?.i18n ?? {}));
-  const [v, setV] = useState({
-    title: item?.title ?? "",
-    body: item?.body ?? "",
-    pinned: item?.pinned === 1,
-    published: item ? item.published === 1 : true,
-  });
-  return (
-    <>
-      <span className="flex gap-1.5">
-        <Button size="sm" variant={item ? "secondary" : "primary"} onClick={() => setOpen(true)}>
-          {item ? nw.edit : nw.write}
-        </Button>
-        {item && (
-          <Button
-            size="sm"
-            variant="dangerGhost"
-            loading={pending}
-            onClick={async () => {
-              const answer = await ask({
-                title: t.admin.shell.confirm.deleteNews,
-                tone: "danger",
-                details: [[nw.headline, item.title]],
-                confirmLabel: nw.delete,
-              });
-              if (answer.ok) run(() => deleteNewsAction(item.id));
-            }}
-          >
-            {nw.delete}
-          </Button>
-        )}
-      </span>
-      <Sheet
-        open={open}
-        onClose={() => setOpen(false)}
-        title={item ? nw.editTitle : nw.write}
-        footer={
-          <Button
-            size="lg"
-            className="w-full"
-            loading={pending}
-            onClick={() =>
-              run(
-                () => saveNewsAction(item?.id ?? null, { ...v, i18n: tr }),
-                () => setOpen(false),
-              )
-            }
-          >
-            {nw.save}
-          </Button>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <LangTabs value={lang} onChange={setLang} label={ct.langTabs} />
-          {lang !== "th" && <p className="-mt-1 text-xs text-ink-3">{ct.langHint}</p>}
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-xs text-ink-3">{nw.headline}</span>
-            <input
-              value={lang === "th" ? v.title : (tr[lang]?.title ?? "")}
-              placeholder={lang === "th" ? undefined : v.title}
-              onChange={(e) => (lang === "th" ? setV({ ...v, title: e.target.value }) : setTr({ ...tr, [lang]: { ...tr[lang], title: e.target.value } }))}
-              className={box}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-xs text-ink-3">{nw.body}</span>
-            <textarea
-              value={lang === "th" ? v.body : (tr[lang]?.body ?? "")}
-              placeholder={lang === "th" ? undefined : v.body}
-              onChange={(e) => (lang === "th" ? setV({ ...v, body: e.target.value }) : setTr({ ...tr, [lang]: { ...tr[lang], body: e.target.value } }))}
-              rows={5}
-              className="rounded-control border border-line-strong px-3 py-2"
-            />
-          </label>
-          <label className="inline-flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={v.pinned}
-              onChange={(e) => setV({ ...v, pinned: e.target.checked })}
-              className="size-4 accent-[var(--color-brand)]"
-            />{" "}
-            {nw.pin}
-          </label>
-          <label className="inline-flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={v.published}
-              onChange={(e) => setV({ ...v, published: e.target.checked })}
-              className="size-4 accent-[var(--color-brand)]"
-            />{" "}
-            {nw.publish}
-          </label>
-        </div>
-      </Sheet>
-    </>
   );
 }
 

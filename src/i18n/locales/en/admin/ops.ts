@@ -45,27 +45,4 @@ export const ops: typeof th = {
     older: "Next",
     page: "Page {n}",
   },
-  whatsNew: {
-    title: "What's new",
-    description: "What was added and changed, newest first.",
-    areas: { member: "Member site", admin: "Back office" },
-    kinds: { added: "Added", changed: "Changed", removed: "Removed" },
-    items: {
-      memberSite:
-        "The pussymobi member site is connected to this system: sign-up, sign-in, deposits, withdrawals, promotions, the wheel, check-in, the point shop and referrals all use real data",
-      memberGameAccount: "Members get a pussy888 game account when they sign up, and see the username and password for the pussy888 app on the site",
-      memberWallet:
-        "Members' money lives in the pussy888 game: approved deposits, bonuses and prizes go into the game automatically, and withdrawals take credit out of the game first",
-      memberLotteryRemoved: "The lottery is gone (betting, results, pay rates, number sets and the guessing game), and so are the AMB SuperAPI games",
-      gamePage: "pussy888 page: the agent's credit, connection status, credit transfers that need a look, and play per day",
-      memberGame:
-        "The member page shows the pussy888 game account, credit in the game, credit transfers and play; staff can see or reset the game password and lock the game account",
-      financeGame:
-        "Approving a deposit moves the credit into the game at once; a rejected withdrawal goes back into the game; a deduction takes credit out of the game first",
-      gameReports: "The dashboard and reports use pussy888's turnover and results, with a new pussy888 credit transfers report",
-      rewardsGame: "Weekly cashback and referral commission (paid daily) are worked out from real play in pussy888",
-      adminLotteryRemoved:
-        "Every lottery menu is gone (draws, results, payout approvals, bets, exposure, pay rates, lottery types, result API, packages), and so is the AMB SuperAPI game system",
-    },
-  },
 };

@@ -45,22 +45,6 @@ async function FinanceBody() {
   const rv = t.admin.content.review;
   return (
     <div className="flex flex-col gap-8">
-      {q.agent !== null && (
-        // Deposits approved here go into the game from the agent's credit: staff see what is left before approving.
-        <p
-          role={q.agent === undefined || q.agent.low ? "alert" : undefined}
-          className={`rounded-card border px-4 py-3 text-sm ${q.agent === undefined || q.agent.low ? "border-line bg-danger-soft text-danger" : "border-line bg-surface text-ink-2"}`}
-        >
-          {q.agent === undefined ? (
-            f.agentUnknown
-          ) : (
-            <>
-              {f.agentCredit} <Money satang={q.agent.left} className="font-semibold" />
-              {q.agent.low && <span className="ml-2 font-medium">{f.agentLow}</span>}
-            </>
-          )}
-        </p>
-      )}
       <section aria-labelledby="dep">
         <SectionTitle id="dep">{fmt(f.deposits, { n: q.deposits.length })}</SectionTitle>
         <Table minWidth={720}>

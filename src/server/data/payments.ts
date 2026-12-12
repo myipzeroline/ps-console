@@ -31,9 +31,9 @@ export interface GatewayView {
   /** "…1a2b" of the stored API key; null when none can be read */
   keyHint: string | null;
   hasSecret: boolean;
-  token: string;
-  /** full addresses when MEMBER_SITE_URL is set, else the paths */
-  callback: { payin: string; payout: string };
+  /** the callback token and addresses (full when the member site's address is set, else the paths): only for staff who set gateways up */
+  token: string | null;
+  callback: { payin: string; payout: string } | null;
   checkedAt: number | null;
   check: CheckResult | null;
   /** what members see beside QR on the deposit tab */
@@ -95,6 +95,8 @@ function readCheck(raw: string | null): CheckResult | null {
 export async function getPaymentsPage() {
   const viewer = await requireEmployee("banks.view");
   await io();
+  // The callback token is a secret: staff who only look at the gateways never receive it.
+  const manage = can(viewer, "banks.manage");
   const site = memberSiteUrl();
   const base = site ? site.replace(/\/+$/, "") : "";
   const rows = await tolerateMissingTable(
@@ -122,8 +124,8 @@ export async function getPaymentsPage() {
       testers: (r.testers ?? "").split(",").filter(Boolean).join(", "),
       keyHint: key ? `…${key.slice(-4)}` : null,
       hasSecret: openGatewaySecret(r.id, "api_secret", r.api_secret) !== null,
-      token: r.callback_token,
-      callback: { payin: `${base}${path("payin")}`, payout: `${base}${path("payout")}` },
+      token: manage ? r.callback_token : null,
+      callback: manage ? { payin: `${base}${path("payin")}`, payout: `${base}${path("payout")}` } : null,
       checkedAt: r.checked_at === null ? null : Number(r.checked_at),
       check: readCheck(r.check_result),
       logoSrc: gatewayLogoSrc(r.provider, r.logo),
@@ -155,7 +157,7 @@ export async function getPaymentsPage() {
     [],
   );
   return {
-    can: { manage: can(viewer, "banks.manage") },
+    can: { manage },
     secretReady: gameSecretReady(),
     /** the member site's address, or null when MEMBER_SITE_URL is unset */
     site,

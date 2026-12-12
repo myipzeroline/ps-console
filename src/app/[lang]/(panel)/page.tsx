@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Banknote, CheckCircle2, Gamepad2, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, Banknote, Gamepad2 } from "lucide-react";
 import { Suspense } from "react";
 import { ColumnChart, Delta, Sparkline, SplitList } from "@/components/admin/charts";
 import { FlowChart } from "@/components/admin/flow-chart";
 import { KpiStrip } from "@/components/admin/kpi-strip";
 import { LiveRefresh } from "@/components/admin/live-refresh";
-import { ShareCard } from "@/components/admin/share-bars";
+import { FlowGrid } from "@/components/admin/flow-grid";
 import { sharePercents } from "@/domain/flow";
 import { PeriodFilter } from "@/components/admin/period-filter";
 import { Table, Td, Th } from "@/components/admin/ui";
@@ -17,7 +17,7 @@ import type { Dict } from "@/i18n/dictionaries";
 import { fmt, formatDate, formatNumber } from "@/i18n/format";
 import { getI18n, titled } from "@/i18n/rsc";
 import { cn } from "@/lib/cn";
-import { getDashboard, type DashboardData, type HealthCheck } from "@/server/data/dashboard";
+import { getDashboard, type DashboardData } from "@/server/data/dashboard";
 
 export const generateMetadata = () => titled((t) => t.admin.dashboard.title);
 
@@ -35,13 +35,14 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/[lang
 
 function DashboardSkeleton() {
   return (
-    <div className="flex flex-col gap-6" aria-hidden="true">
+    <div className="flex flex-col gap-5" aria-hidden="true">
       <Skeleton className="h-9 w-full max-w-xl rounded-full" />
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <Skeleton className="h-52 rounded-card" />
-        <Skeleton className="h-52 rounded-card" />
+      <Skeleton className="h-28 rounded-card" />
+      <Skeleton className="h-80 rounded-card" />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Skeleton className="h-64 rounded-card" />
+        <Skeleton className="h-64 rounded-card" />
       </div>
-      <Skeleton className="h-72 rounded-card" />
     </div>
   );
 }
@@ -56,15 +57,17 @@ async function DashboardBody({ searchParams }: { searchParams: PageProps<"/[lang
   const bucketWord = d.range.bucket === "hour" ? db.hourly : db.daily;
   const fl = db.flow;
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       <ServerTimeSync serverNow={d.serverNow} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <PeriodFilter basePath="/" range={d.range} />
-        <LiveRefresh label={fl.live} />
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <PeriodFilter basePath="/" range={d.range} />
+          <LiveRefresh label={fl.live} />
+        </div>
+        <p className="text-sm text-ink-2">
+          {rangeLabel(d.range, per)} · {d.range.from === d.range.to ? formatDate(d.range.startMs, lang, "long") : fmt(per.range, { from: formatDate(d.range.startMs, lang), to: formatDate(d.range.endMs - 1, lang) })}
+        </p>
       </div>
-      <p className="-mt-4 text-sm text-ink-2">
-        {rangeLabel(d.range, per)} · {d.range.from === d.range.to ? formatDate(d.range.startMs, lang, "long") : fmt(per.range, { from: formatDate(d.range.startMs, lang), to: formatDate(d.range.endMs - 1, lang) })}
-      </p>
 
       <ActionStrip d={d} t={t} />
 
@@ -80,10 +83,10 @@ async function DashboardBody({ searchParams }: { searchParams: PageProps<"/[lang
           avgLabel={fl.avg7}
         />
       )}
-      {d.channels && d.gateway && <FlowCards d={d} t={t} />}
+      {d.channels && d.requests && d.withdrawals && <FlowGrid d={d} t={t} lang={lang} />}
 
       {d.game && d.chart && (
-        <section aria-labelledby="money" className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <section aria-labelledby="money" className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
           <h2 id="money" className="sr-only">
             {db.results}
           </h2>
@@ -99,23 +102,11 @@ async function DashboardBody({ searchParams }: { searchParams: PageProps<"/[lang
               </div>
             </div>
             {d.range.bucket === "day" && <Sparkline values={d.chart.map((c) => c.ggr ?? 0)} className="h-10" />}
-            <dl className="grid grid-cols-2 gap-4 border-t border-line pt-4 text-sm">
-              <div>
-                <dt className="text-ink-3">{db.ngr}</dt>
-                <dd className={cn("mt-0.5 text-lg font-semibold", d.game.ngr < 0 ? "text-danger" : "text-ink")}>
-                  <Money satang={d.game.ngr} decimals="auto" />
-                </dd>
-              </div>
-              {d.agent && (
-                <div>
-                  <dt className="text-ink-3">{db.agent}</dt>
-                  <dd className="mt-0.5 text-lg font-semibold text-ink">
-                    <Money satang={d.agent.balance} decimals="auto" />
-                  </dd>
-                  <dd className="text-xs text-ink-3">{fmt(db.agentCredits, { n: (d.agent.credits / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</dd>
-                  <dd className="text-xs text-ink-3">{db.agentHint}</dd>
-                </div>
-              )}
+            <dl className="border-t border-line pt-4 text-sm">
+              <dt className="text-ink-3">{db.ngr}</dt>
+              <dd className={cn("mt-0.5 text-lg font-semibold", d.game.ngr < 0 ? "text-danger" : "text-ink")}>
+                <Money satang={d.game.ngr} decimals="auto" />
+              </dd>
             </dl>
           </Card>
 
@@ -137,7 +128,7 @@ async function DashboardBody({ searchParams }: { searchParams: PageProps<"/[lang
       )}
 
       {d.chart && (
-        <section aria-label={db.charts} className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section aria-label={db.charts} className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {d.game && d.range.bucket === "day" && (
             <ColumnChart title={fmt(db.turnoverChart, { bucket: bucketWord })} rows={d.chart.map((c) => ({ label: c.label, turnover: c.turnover ?? 0 }))} series={[{ key: "turnover", label: db.turnover, color: "viz-1" }]} />
           )}
@@ -149,7 +140,7 @@ async function DashboardBody({ searchParams }: { searchParams: PageProps<"/[lang
       )}
 
       {d.costs && d.owed && (
-        <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <Card className="p-4">
             <h2 className="mb-3 font-semibold text-ink">{db.costs}</h2>
             <SplitList
@@ -239,14 +230,6 @@ async function DashboardBody({ searchParams }: { searchParams: PageProps<"/[lang
         </section>
       )}
 
-      <section aria-labelledby="health">
-        <SectionTitle id="health">{db.health}</SectionTitle>
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {d.health.map((h) => (
-            <HealthItem key={h.id} check={h} state={db.state[h.state]} />
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }
@@ -307,99 +290,6 @@ function MoneyStrip({ d, t }: { d: DashboardData; t: Dict }) {
   );
 }
 
-/** How deposits came in, what became of QR requests and gateway payouts, and how bank notices were matched. */
-function FlowCards({ d, t }: { d: DashboardData; t: Dict }) {
-  const fl = t.admin.dashboard.flow;
-  const items = (n: string) => fmt(t.admin.dashboard.items, { n });
-  const c = d.channels!;
-  const g = d.gateway!;
-  const pct = (parts: number[]) => sharePercents(parts)[0];
-  const headline = (big: string, small: string) => (
-    <p className="flex flex-wrap items-baseline gap-x-2">
-      <span className="text-[1.75rem] leading-none font-semibold tracking-tight text-ink">{big}</span>
-      <span className="text-sm text-ink-2">{small}</span>
-    </p>
-  );
-  const requests = g.requests.paid.n + g.requests.waiting.n + g.requests.closed.n;
-  const payouts = g.payouts.paid.n + g.payouts.out.n + g.payouts.failed.n;
-  const deposits = c.qr.sum + c.line.sum + c.staff.sum;
-  const notices = d.line ? d.line.auto.n + d.line.staff.n + d.line.review.n + d.line.closed.n : 0;
-  return (
-    <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <ShareCard
-        title={fl.channels}
-        aside={fl.channelsAside}
-        headline={headline(deposits > 0 ? `${pct([c.qr.sum + c.line.sum, c.staff.sum])}%` : "-", fl.channelsHeadline)}
-        parts={[
-          { key: "qr", label: fl.qr, color: "viz-1", ...c.qr },
-          { key: "line", label: fl.line, color: "viz-3", ...c.line },
-          { key: "staff", label: fl.staff, color: "viz-4", ...c.staff },
-        ]}
-        countLabel={fl.byCount}
-        amountLabel={fl.byAmount}
-        itemsWord={items}
-      />
-      <ShareCard
-        title={fl.gateway}
-        aside={fl.gatewayAside}
-        headline={headline(requests > 0 ? `${pct([g.requests.paid.n, g.requests.waiting.n + g.requests.closed.n])}%` : "-", fmt(fl.gatewayHeadline, { n: formatNumber(requests) }))}
-        parts={[
-          { key: "paid", label: fl.paid, color: "viz-1", ...g.requests.paid },
-          { key: "waiting", label: fl.waiting, color: "viz-4", ...g.requests.waiting },
-          { key: "closed", label: fl.closed, color: "deemph", ...g.requests.closed },
-        ]}
-        countLabel={fl.byCount}
-        amountLabel={fl.byAmount}
-        itemsWord={items}
-        amounts={false}
-        footer={
-          <div className="border-t border-line pt-3 text-sm">
-            <p className="font-medium text-ink">{fl.payouts}</p>
-            {payouts === 0 ? (
-              <p className="mt-0.5 text-ink-3">{fl.payoutsNone}</p>
-            ) : (
-              <>
-                <p className="mt-0.5 text-ink-2">
-                  {fmt(fl.payoutsLine, { n: formatNumber(payouts), amount: baht(g.payouts.paid.sum), pct: pct([g.payouts.paid.n, g.payouts.out.n + g.payouts.failed.n]) })}
-                </p>
-                <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-3">
-                  <span>{fmt(fl.payoutsFee, { amount: baht(g.payouts.fee) })}</span>
-                  {g.payouts.out.n > 0 && <span>{fmt(fl.payoutsOut, { n: formatNumber(g.payouts.out.n) })}</span>}
-                  {g.payouts.failed.n > 0 && <span className="text-danger">{fmt(fl.payoutsFailed, { n: formatNumber(g.payouts.failed.n) })}</span>}
-                </p>
-              </>
-            )}
-            <Link href="/payments" className="mt-2 inline-block text-xs font-semibold text-brand hover:underline">
-              {fl.gatewayLink}
-            </Link>
-          </div>
-        }
-      />
-      {d.line && (
-        <ShareCard
-          title={fl.matching}
-          aside={fl.matchingAside}
-          headline={headline(notices > 0 ? `${pct([d.line.auto.n, d.line.staff.n + d.line.review.n + d.line.closed.n])}%` : "-", fmt(fl.matchingHeadline, { n: formatNumber(notices) }))}
-          parts={[
-            { key: "auto", label: fl.matchAuto, color: "viz-3", ...d.line.auto },
-            { key: "staff", label: fl.matchStaff, color: "viz-4", ...d.line.staff },
-            { key: "review", label: fl.matchReview, color: "viz-1", ...d.line.review },
-            { key: "closed", label: fl.matchClosed, color: "deemph", ...d.line.closed },
-          ]}
-          countLabel={fl.byCount}
-          amountLabel={fl.byAmount}
-          itemsWord={items}
-          footer={
-            <Link href="/bank-notices" className="text-xs font-semibold text-brand hover:underline">
-              {fl.matchLink}
-            </Link>
-          }
-        />
-      )}
-    </section>
-  );
-}
-
 function Tile({ label, value, delta, trend, hint }: { label: string; value: React.ReactNode; delta?: React.ReactNode; trend?: number[]; hint?: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col rounded-card border border-line bg-surface p-4 shadow-card">
@@ -440,21 +330,13 @@ function ActionStrip({ d, t }: { d: DashboardData; t: Dict }) {
       </Link>,
     );
   }
-  return items.length ? <div className="-mt-2 flex flex-col gap-2">{items}</div> : null;
-}
-
-const HEALTH_ICON = { good: CheckCircle2, warning: AlertTriangle, critical: XCircle } as const;
-function HealthItem({ check, state }: { check: HealthCheck; state: string }) {
-  const Icon = HEALTH_ICON[check.state];
-  return (
-    <li className="flex gap-3 rounded-card border border-line bg-surface p-3.5">
-      <Icon className={cn("mt-0.5 size-5 shrink-0", check.state === "good" ? "text-success" : check.state === "warning" ? "text-warning" : "text-danger")} aria-hidden="true" />
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-ink">
-          {check.label} <span className={cn("text-xs font-semibold", check.state === "good" ? "text-success" : check.state === "warning" ? "text-warning" : "text-danger")}>{state}</span>
-        </p>
-        <p className="mt-0.5 text-xs text-ink-2">{check.detail}</p>
-      </div>
-    </li>
-  );
+  if (d.stalled) {
+    items.push(
+      <p key="stalled" role="alert" className="flex items-center gap-3 rounded-card bg-danger-soft px-4 py-3 text-sm text-danger">
+        <AlertTriangle className="size-5 shrink-0" aria-hidden="true" />
+        <span className="flex-1">{db.stalled}</span>
+      </p>,
+    );
+  }
+  return items.length ? <div className="flex flex-col gap-2">{items}</div> : null;
 }

@@ -78,6 +78,19 @@ export function sharePercents(values: number[]): number[] {
   return out;
 }
 
+/**
+ * One part's share of `total` as a card prints it: a whole percent, "<1%" for a sliver above zero
+ * (never a misleading 0%), ">99%" for all but a sliver (never a misleading 100%).
+ */
+export function shareLabel(part: number, total: number): string {
+  if (part <= 0 || total <= 0) return "0%";
+  const exact = (part / total) * 100;
+  if (exact >= 100) return "100%";
+  if (exact < 0.5) return "<1%";
+  if (exact >= 99.5) return ">99%";
+  return `${Math.round(exact)}%`;
+}
+
 const mean = (xs: number[]) => xs.reduce((s, v) => s + v, 0) / xs.length;
 
 /** Each value's baseline: the mean of the `window` values before it (from `history`, then the values); null without enough history. */

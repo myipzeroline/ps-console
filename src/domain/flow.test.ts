@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { baselineAverages, monotonePath, rollingHours, sharePercents } from "./flow";
+import { baselineAverages, monotonePath, rollingHours, shareLabel, sharePercents } from "./flow";
 
 describe("smooth lines that never invent values", () => {
   const numbers = (d: string) => (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
@@ -72,5 +72,18 @@ describe("the last 24 hours across midnight", () => {
     expect(r[13]).toEqual({ day: 7, hour: 23, value: 2, average: 1 });
     expect(r[14]).toEqual({ day: 8, hour: 0, value: 3, average: (6 * 1 + 2) / 7 });
     expect(r[23]).toEqual({ day: 8, hour: 9, value: 3, average: (6 * 1 + 2) / 7 });
+  });
+});
+
+describe("a part's share as the cards print it", () => {
+  test("rounded to a whole percent, a sliver above zero as <1%, all but a sliver as >99%", () => {
+    expect([4117, 22, 1816, 0].map((v) => shareLabel(v, 5955))).toEqual(["69%", "<1%", "30%", "0%"]);
+    expect([4120, 29].map((v) => shareLabel(v, 4149))).toEqual(["99%", "1%"]);
+    expect([996, 4].map((v) => shareLabel(v, 1000))).toEqual([">99%", "<1%"]);
+  });
+
+  test("nothing yet is 0%; the whole is 100%", () => {
+    expect(shareLabel(0, 0)).toBe("0%");
+    expect(shareLabel(5, 5)).toBe("100%");
   });
 });

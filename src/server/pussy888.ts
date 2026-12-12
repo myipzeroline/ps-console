@@ -54,6 +54,12 @@ export function pussy888Config(env: Record<string, string | undefined> = process
 
 export const pussy888Ready = () => pussy888Config() !== null;
 
+/** What must never show on a staff screen: the agent's account names and the API credentials. */
+export function pussy888Hidden(): string[] {
+  const cfg = pussy888Config();
+  return cfg ? [cfg.agent, cfg.actionUser, cfg.authcode, cfg.secretKey] : [];
+}
+
 /** Baht of website money per game credit (10: ฿100 = 10 credits). */
 export const bahtPerCredit = () => pussy888Config()?.bahtPerCredit ?? 10;
 

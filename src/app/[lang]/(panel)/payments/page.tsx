@@ -4,9 +4,9 @@ import { AddGateway, CopyLink, GatewayLogoTools, GatewayTools } from "@/componen
 import { FlowChart } from "@/components/admin/flow-chart";
 import { KpiStrip } from "@/components/admin/kpi-strip";
 import { PeriodFilter } from "@/components/admin/period-filter";
-import { ShareCard } from "@/components/admin/share-bars";
+import { CardEmpty, DashCard, Headline, Outcomes } from "@/components/admin/outcome-cards";
 import { formatBaht } from "@/core/rules/money";
-import { sharePercents } from "@/domain/flow";
+import { shareLabel, sharePercents } from "@/domain/flow";
 import { Table, Td, Th } from "@/components/admin/ui";
 import { Badge, Card, Money, PageHeader, SectionTitle, Skeleton, type BadgeTone } from "@/components/ui/primitives";
 import { fmt, formatDateTime, formatNumber } from "@/i18n/format";
@@ -42,10 +42,10 @@ async function Overview({ searchParams }: Pick<PageProps<"/[lang]/payments">, "s
   const p = t.admin.content.payments.stats;
   const db = t.admin.dashboard;
   const fl = db.flow;
-  const items = (n: string) => fmt(db.items, { n });
   const r = s.requests;
   const o = s.payouts;
-  const requests = r.paid.n + r.waiting.n + r.closed.n;
+  const closed = r.expired.n + r.cancelled.n;
+  const requests = r.paid.n + r.waiting.n + closed;
   const payouts = o.paid.n + o.out.n + o.failed.n;
   const rate = (a: number, rest: number) => (a + rest > 0 ? `${sharePercents([a, rest])[0]}%` : "-");
   return (
@@ -57,7 +57,7 @@ async function Overview({ searchParams }: Pick<PageProps<"/[lang]/payments">, "s
       <KpiStrip
         items={[
           { key: "qr", label: p.qr, swatch: "viz-1", value: baht(r.paid.sum), sub: fmt(p.qrHint, { n: formatNumber(r.paid.n), avg: baht(r.paid.n ? Math.round(r.paid.sum / r.paid.n) : 0) }) },
-          { key: "rate", label: p.conversion, value: rate(r.paid.n, r.waiting.n + r.closed.n), sub: fmt(p.conversionHint, { paid: formatNumber(r.paid.n), n: formatNumber(requests) }) },
+          { key: "rate", label: p.conversion, value: rate(r.paid.n, r.waiting.n + closed), sub: fmt(p.conversionHint, { paid: formatNumber(r.paid.n), n: formatNumber(requests) }) },
           { key: "payouts", label: p.payouts, swatch: "viz-2", value: baht(o.paid.sum), sub: fmt(p.payoutsHint, { n: formatNumber(payouts), pct: rate(o.paid.n, o.out.n + o.failed.n) }) },
           { key: "fees", label: p.fees, value: baht(o.fee), sub: p.feesHint },
           {
@@ -79,32 +79,42 @@ async function Overview({ searchParams }: Pick<PageProps<"/[lang]/payments">, "s
         avgLabel={fl.avg7}
         showAverages={false}
       />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <ShareCard
-          title={p.requestsTitle}
-          aside={p.requestsAside}
-          parts={[
-            { key: "paid", label: fl.paid, color: "viz-1", ...r.paid },
-            { key: "waiting", label: fl.waiting, color: "viz-4", ...r.waiting },
-            { key: "closed", label: fl.closed, color: "deemph", ...r.closed },
-          ]}
-          countLabel={fl.byCount}
-          amountLabel={fl.byAmount}
-          itemsWord={items}
-        />
-        <ShareCard
-          title={p.payoutsTitle}
-          aside={p.payoutsAside}
-          parts={[
-            { key: "paid", label: fl.paid, color: "viz-2", ...o.paid },
-            { key: "out", label: p.outLabel, color: "viz-1", ...o.out },
-            { key: "failed", label: p.failedLabel, color: "deemph", ...o.failed },
-          ]}
-          countLabel={fl.byCount}
-          amountLabel={fl.byAmount}
-          itemsWord={items}
-          footer={<p className="text-xs text-ink-3">{fmt(fl.payoutsFee, { amount: baht(o.fee) })}</p>}
-        />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <DashCard title={p.requestsTitle} aside={p.requestsAside}>
+          {requests === 0 ? (
+            <CardEmpty title={fl.gatewayNone} />
+          ) : (
+            <>
+              <Headline value={shareLabel(r.paid.n, requests)} caption={fmt(fl.gatewayHeadline, { n: formatNumber(requests) })} />
+              <Outcomes
+                label={fl.byCount}
+                parts={[
+                  { key: "paid", label: fl.paid, color: "viz-1", value: r.paid.n, figure: formatNumber(r.paid.n), sub: baht(r.paid.sum) },
+                  { key: "waiting", label: fl.waiting, color: "viz-2", value: r.waiting.n, figure: formatNumber(r.waiting.n), sub: baht(r.waiting.sum) },
+                  { key: "expired", label: fl.expired, color: "viz-3", value: r.expired.n, figure: formatNumber(r.expired.n), sub: baht(r.expired.sum) },
+                  { key: "cancelled", label: fl.cancelled, color: "viz-4", value: r.cancelled.n, figure: formatNumber(r.cancelled.n), sub: baht(r.cancelled.sum) },
+                ]}
+              />
+            </>
+          )}
+        </DashCard>
+        <DashCard title={p.payoutsTitle} aside={p.payoutsAside} footer={payouts > 0 ? <span className="tnum">{fmt(fl.payoutsFee, { amount: baht(o.fee) })}</span> : undefined}>
+          {payouts === 0 ? (
+            <CardEmpty title={p.payoutsNone} />
+          ) : (
+            <>
+              <Headline value={shareLabel(o.paid.n, payouts)} caption={fmt(p.payoutsHint, { n: formatNumber(payouts), pct: rate(o.paid.n, o.out.n + o.failed.n) })} />
+              <Outcomes
+                label={fl.byCount}
+                parts={[
+                  { key: "paid", label: fl.paid, color: "viz-2", value: o.paid.n, figure: formatNumber(o.paid.n), sub: baht(o.paid.sum) },
+                  { key: "out", label: p.outLabel, color: "viz-1", value: o.out.n, figure: formatNumber(o.out.n), sub: baht(o.out.sum) },
+                  { key: "failed", label: p.failedLabel, color: "deemph", value: o.failed.n, figure: formatNumber(o.failed.n), sub: baht(o.failed.sum) },
+                ]}
+              />
+            </>
+          )}
+        </DashCard>
       </div>
       {s.gateways.length > 1 && (
         <div className="flex flex-col gap-2">
@@ -122,7 +132,8 @@ async function Overview({ searchParams }: Pick<PageProps<"/[lang]/payments">, "s
             </thead>
             <tbody className="divide-y divide-line">
               {s.gateways.map((g) => {
-                const n = g.requests.paid.n + g.requests.waiting.n + g.requests.closed.n;
+                const shut = g.requests.expired.n + g.requests.cancelled.n;
+                const n = g.requests.paid.n + g.requests.waiting.n + shut;
                 return (
                   <tr key={g.id}>
                     <Td>
@@ -137,7 +148,7 @@ async function Overview({ searchParams }: Pick<PageProps<"/[lang]/payments">, "s
                     </Td>
                     <Td align="right">{formatNumber(n)}</Td>
                     <Td align="right">
-                      {formatNumber(g.requests.paid.n)} <span className="text-ink-3">· {rate(g.requests.paid.n, g.requests.waiting.n + g.requests.closed.n)}</span>
+                      {formatNumber(g.requests.paid.n)} <span className="text-ink-3">· {rate(g.requests.paid.n, g.requests.waiting.n + shut)}</span>
                     </Td>
                     <Td align="right">{baht(g.requests.paid.sum)}</Td>
                     <Td align="right">
@@ -248,13 +259,15 @@ async function Body() {
                   <dt className="text-ink-3">{p.lastCheck}</dt>
                   <dd>{lastCheck(g)}</dd>
                 </dl>
-                <div className="flex flex-col gap-2">
-                  <p className="text-xs font-semibold text-ink-2">{p.callbacks}</p>
-                  {!data.site && <p className="text-xs text-warning">{p.noSiteUrl}</p>}
-                  {data.site && !data.https && <p className="text-xs text-warning">{p.notHttps}</p>}
-                  <CopyLink label={p.payinUrl} value={g.callback.payin} />
-                  <CopyLink label={p.payoutUrl} value={g.callback.payout} />
-                </div>
+                {g.callback && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-xs font-semibold text-ink-2">{p.callbacks}</p>
+                    {!data.site && <p className="text-xs text-warning">{p.noSiteUrl}</p>}
+                    {data.site && !data.https && <p className="text-xs text-warning">{p.notHttps}</p>}
+                    <CopyLink label={p.payinUrl} value={g.callback.payin} />
+                    <CopyLink label={p.payoutUrl} value={g.callback.payout} />
+                  </div>
+                )}
                 {data.can.manage && <GatewayLogoTools gateway={g} />}
                 {data.can.manage && <GatewayTools gateway={g} providers={data.providers} />}
               </Card>

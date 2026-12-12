@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ExternalLink, Megaphone } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { io } from "next/cache";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { BrandMark } from "@/components/brand/logo";
 import { ActiveMobileNav, MobileNav } from "@/components/admin/mobile-nav";
 import { ActiveAdminNav, AdminNav, type NavState } from "@/components/admin/nav";
 import { ConfirmProvider } from "@/components/admin/confirm";
-import { NAV_GROUPS } from "@/components/admin/nav-items";
+import { NAV_ITEMS } from "@/components/admin/nav-items";
 import { ProfileMenu } from "@/components/admin/profile-menu";
 import { LanguageSwitcher } from "@/components/shell/language-switcher";
 import { SessionWatch } from "@/components/shell/session-watch";
@@ -17,6 +17,7 @@ import { Provide } from "@/i18n/provide";
 import { getI18n } from "@/i18n/rsc";
 import { q1 } from "@/server/db";
 import { requireEmployeeAllowingPasswordChange } from "@/server/data/admin";
+import { agentView } from "@/server/services/agent-credit";
 import { can } from "@/server/services/employee-auth";
 import { getEmployee, needsTotpSetup } from "@/server/session";
 import { memberSiteUrl } from "@/server/member-site";
@@ -30,47 +31,55 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-async function navState(): Promise<NavState | null> {
+/**
+ * What the frame needs about the signed-in employee: the pages they may open, what waits for them, and the
+ * money the waiting deposits will take from the agent. Read once per request: the side menu, the drawer and
+ * the header all ask for it.
+ */
+const panelState = cache(async (): Promise<{ nav: NavState; depositSum: number } | null> => {
   const viewer = await getEmployee();
   if (!viewer) return null;
   await io();
   // Until the password is changed (or 2-step sign-in set up, when required) only the security page opens.
-  if (viewer.mustChangePassword || (await needsTotpSetup(viewer))) return { allowed: ["/security"], badges: { finance: 0, game: 0 } };
-  const allowed = NAV_GROUPS.flatMap((g) => g.items)
-    .filter((i) => (!i.ownerOnly || viewer.isOwner) && (i.need === null || can(viewer, i.need) || (i.also?.some((p) => can(viewer, p)) ?? false)))
-    .map((i) => i.href);
+  if (viewer.mustChangePassword || (await needsTotpSetup(viewer))) return { nav: { allowed: ["/security"], badges: { finance: 0, game: 0 } }, depositSum: 0 };
+  const allowed = NAV_ITEMS.filter((i) => (!i.ownerOnly || viewer.isOwner) && (i.need === null || can(viewer, i.need) || (i.also?.some((p) => can(viewer, p)) ?? false))).map(
+    (i) => i.href,
+  );
   const wantFinance = can(viewer, "finance.view");
   const wantGame = can(viewer, "games.manage");
   // The pussy888 badge: transfers still without an answer after 5 minutes (they need a look).
   const counts =
     wantFinance || wantGame
-      ? await q1<{ f: number; g: number }>(
+      ? await q1<{ f: number; ds: number | null; g: number }>(
           `SELECT
              ${wantFinance ? "(SELECT COUNT(*) FROM deposits WHERE status = 'pending') + (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending')" : "0"} AS f,
+             ${wantFinance ? "(SELECT SUM(amount) FROM deposits WHERE status = 'pending')" : "NULL"} AS ds,
              ${wantGame ? "(SELECT COUNT(*) FROM game_transfers WHERE status IN ('pending','unknown') AND updated_at < ?)" : "0"} AS g`,
           ...(wantGame ? [Date.now() - 5 * 60_000] : []),
         )
       : undefined;
-  return { allowed, badges: { finance: Number(counts?.f ?? 0), game: Number(counts?.g ?? 0) } };
-}
+  return { nav: { allowed, badges: { finance: Number(counts?.f ?? 0), game: Number(counts?.g ?? 0) } }, depositSum: Number(counts?.ds ?? 0) };
+});
 
 async function LiveNav() {
-  const state = await navState();
+  const state = (await panelState())?.nav;
   if (!state) return <AdminNav pathname={null} state={null} />;
   return <ActiveAdminNav state={state} />;
 }
 
 // BrandMark reads on the server, so it is passed into the client drawer.
 async function LiveMobileNav() {
-  const state = await navState();
+  const state = (await panelState())?.nav;
   if (!state) return <MobileNav pathname={null} state={null} brand={<BrandMark />} />;
   return <ActiveMobileNav state={state} brand={<BrandMark />} />;
 }
 
-/** New deposits, withdrawals and a low agent credit, for staff who can see the finance pages. */
+/** New deposits and withdrawals, and the agent's credit in the header, for staff who can see the finance pages. */
 async function LiveAlerts() {
-  const state = await navState();
-  return state?.allowed.includes("/finance") ? <StaffAlerts /> : null;
+  const state = await panelState();
+  if (!state?.nav.allowed.includes("/finance")) return null;
+  const agent = await agentView(state.depositSum);
+  return <StaffAlerts initial={agent} href={state.nav.allowed.includes("/games") ? "/games" : null} />;
 }
 
 /**
@@ -91,9 +100,6 @@ export default async function AdminLayout({ children }: LayoutProps<"/[lang]">) 
     <Provide ns={["admin"]}>
       <ConfirmProvider>
         <SessionWatch />
-        <Suspense fallback={null}>
-          <LiveAlerts />
-        </Suspense>
         <div className="min-h-dvh bg-canvas lg:grid lg:grid-cols-[244px_minmax(0,1fr)]">
           <aside className="sticky top-0 hidden h-dvh flex-col bg-ink text-white lg:flex">
             <Link href="/" className="flex h-16 shrink-0 items-center gap-2.5 px-5">
@@ -107,13 +113,13 @@ export default async function AdminLayout({ children }: LayoutProps<"/[lang]">) 
           </aside>
           <div className="flex min-w-0 flex-col">
             <header className="sticky top-0 z-30 border-b border-line bg-surface">
-              <div className="flex h-14 items-center gap-3 px-4 lg:px-8">
+              <div className="flex h-14 items-center gap-2 px-4 sm:gap-3 lg:px-6 2xl:px-8">
                 <Suspense fallback={<MobileNav pathname={null} state={null} brand={null} />}>
                   <LiveMobileNav />
                 </Suspense>
                 <Link href="/" className="flex items-center gap-2 lg:hidden">
                   <BrandMark />
-                  <span className="font-semibold">{sh.title}</span>
+                  <span className="font-semibold max-sm:sr-only">{sh.title}</span>
                 </Link>
                 <div className="flex-1" />
                 {siteUrl && (
@@ -127,20 +133,16 @@ export default async function AdminLayout({ children }: LayoutProps<"/[lang]">) 
                     <span className="hidden sm:inline">{sh.viewSite}</span>
                   </a>
                 )}
-                {/* For every signed-in employee, so it sits in the header and not in the permission-filtered menu. */}
-                <Link
-                  href="/whats-new"
-                  aria-label={sh.items.whatsNew}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-control px-2.5 text-sm font-medium text-ink-2 hover:bg-panel hover:text-ink"
-                >
-                  <Megaphone className="size-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">{sh.items.whatsNew}</span>
-                </Link>
+                {/* Beside the language switcher so it is seen on every page (red when it runs low). */}
+                <Suspense fallback={null}>
+                  <LiveAlerts />
+                </Suspense>
                 <LanguageSwitcher />
                 <ProfileMenu />
               </div>
             </header>
-            <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 lg:px-8 lg:py-8">
+            {/* The whole width beside the menu: wide tables and charts use the screen. */}
+            <main className="w-full min-w-0 flex-1 px-4 py-6 lg:px-6 lg:py-7 2xl:px-8">
               <Suspense fallback={<Skeleton className="h-[480px] rounded-card" />}>
                 <AdminGate>{children}</AdminGate>
               </Suspense>

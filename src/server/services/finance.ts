@@ -278,11 +278,13 @@ export async function rejectWithdrawal(id: number, actorId: number, note: string
   });
 }
 
+/** Requests waiting for staff, and the money the waiting deposits will move into members' games (satang). One query. */
 export async function pendingCounts() {
-  const r = await q1<{ d: number; w: number }>(
-    "SELECT (SELECT COUNT(*) FROM deposits WHERE status = 'pending') AS d, (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending') AS w",
+  const r = await q1<{ d: number; ds: number | null; w: number }>(
+    `SELECT (SELECT COUNT(*) FROM deposits WHERE status = 'pending') AS d, (SELECT SUM(amount) FROM deposits WHERE status = 'pending') AS ds,
+            (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending') AS w`,
   );
-  return { deposits: r?.d ?? 0, withdrawals: r?.w ?? 0 };
+  return { deposits: Number(r?.d ?? 0), depositSum: Number(r?.ds ?? 0), withdrawals: Number(r?.w ?? 0) };
 }
 
 export async function depositsForUser(userId: number, limit = 20) {

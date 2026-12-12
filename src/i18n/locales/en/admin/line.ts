@@ -15,7 +15,7 @@ export const line = {
   pin: "Enter this code in the LINE app on your phone",
   account: "Account",
   workerOff: "The LINE connection service is not running, so nothing can connect. Check the key and the server log.",
-  noKey: "LINE_SESSION_KEY is not set on the server.",
+  noKey: "The system isn't fully set up, so LINE can't be connected. Contact the system administrator.",
   started: "Connection started",
   stopped: "Disconnected",
   already: "Already connected or connecting",

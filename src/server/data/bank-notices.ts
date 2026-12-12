@@ -73,23 +73,25 @@ export async function getBankNoticesPage(view: NoticeView, page: number) {
   );
 
   // The deposits each notice waiting for review could be matched to: its account, near its time, not paid by another notice.
-  const candidates = new Map<number, (Candidate & { suggested: boolean })[]>();
-  for (const r of rows.filter((x) => x.status === "review" && x.amount !== null && x.bank_account_id !== null)) {
-    const at = Number(r.received_at);
-    const list = await q<Candidate>(
-      `SELECT d.id, d.user_id, d.amount, d.status, d.created_at, d.notice_id, u.phone FROM deposits d JOIN users u ON u.id = d.user_id
-       WHERE d.bank_account_id = ? AND d.method = 'bank' AND d.notice_id IS NULL AND d.created_at BETWEEN ? AND ?
-       ORDER BY ABS(d.amount - ?), d.created_at DESC LIMIT 8`,
-      r.bank_account_id,
-      at - 2 * 24 * 3_600_000,
-      at + 3_600_000,
-      r.amount,
-    );
-    candidates.set(
-      Number(r.id),
-      list.map((c) => ({ ...c, suggested: Number(c.id) === Number(r.suggested_deposit_id) })),
-    );
-  }
+  // Asked side by side, not one after another: each is a round trip to the database.
+  const waiting = rows.filter((x) => x.status === "review" && x.amount !== null && x.bank_account_id !== null);
+  const lists = await Promise.all(
+    waiting.map((r) => {
+      const at = Number(r.received_at);
+      return q<Candidate>(
+        `SELECT d.id, d.user_id, d.amount, d.status, d.created_at, d.notice_id, u.phone FROM deposits d JOIN users u ON u.id = d.user_id
+         WHERE d.bank_account_id = ? AND d.method = 'bank' AND d.notice_id IS NULL AND d.created_at BETWEEN ? AND ?
+         ORDER BY ABS(d.amount - ?), d.created_at DESC LIMIT 8`,
+        r.bank_account_id,
+        at - 2 * 24 * 3_600_000,
+        at + 3_600_000,
+        r.amount,
+      );
+    }),
+  );
+  const candidates = new Map<number, (Candidate & { suggested: boolean })[]>(
+    waiting.map((r, i) => [Number(r.id), lists[i].map((c) => ({ ...c, suggested: Number(c.id) === Number(r.suggested_deposit_id) }))]),
+  );
 
   const n = (s: string) => Number(counts.find((c) => c.status === s)?.n ?? 0);
   return {

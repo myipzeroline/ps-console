@@ -7,7 +7,6 @@ import { canPayByHand, canRefund, leftToPay, payoutInFlight } from "@/domain/wit
 import { tickerNotes } from "@/domain/ticker";
 import { activeGateways } from "@/server/payments/gateways";
 import { payoutGateways } from "@/server/services/payouts";
-import { agentCredit, agentLow } from "@/server/services/agent-credit";
 import { gatewayLogoSrc } from "@/server/data/payments";
 import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
 import { type MemberListView, type MemberSort } from "@/domain/member-list";
@@ -27,7 +26,8 @@ import { bankMoves, listBankAccounts, payoutAccounts } from "@/server/services/b
 import { getEmployee, loginUrl, needsTotpSetup, requireEmployee } from "@/server/session";
 import { redirect } from "next/navigation";
 import { gameSecretReady } from "@/server/game-secret";
-import { getAgent, getUser, pussy888Config, type GameUser } from "@/server/pussy888";
+import { redact } from "@/domain/redact";
+import { getAgent, getUser, pussy888Config, pussy888Hidden, type GameUser } from "@/server/pussy888";
 import { lastStatsSync } from "@/server/services/game-stats";
 import type { TransferRow } from "@/server/services/game-wallet";
 import { memberLevel, recentLevelUps } from "@/server/services/levels";
@@ -253,7 +253,7 @@ export async function getMember(userId: number) {
       amount: Number(t.amount),
       reason: t.reason,
       status: t.status,
-      message: t.message,
+      message: redact(t.message, pussy888Hidden()),
       gameBalance: t.game_balance === null ? null : Number(t.game_balance),
       createdAt: Number(t.created_at),
       staff: t.staff,
@@ -331,9 +331,8 @@ export async function getFinanceQueues() {
     ),
   ]);
   // Gateways that can pay withdrawals (each row keeps the ones that serve its member, bank and amount).
-  const [gateways, agent] = await Promise.all([tolerateMissingTable(() => activeGateways(), []), agentCredit().then((v) => ({ value: v }), () => ({ value: undefined }))]);
+  const gateways = await tolerateMissingTable(() => activeGateways(), []);
   const now = Date.now();
-  const waiting = deposits.reduce((sum, d) => sum + Number(d.amount), 0);
   // Members on the blocklist get a warning beside each of their requests (checked on the real details).
   const people = new Map<number, Identity>();
   for (const r of [...deposits, ...withdrawals]) {
@@ -357,8 +356,6 @@ export async function getFinanceQueues() {
   };
   return {
     serverNow: Date.now(),
-    /** the pussy888 agent's credit (satang): undefined when it could not be read, null without pussy888 */
-    agent: agent.value === undefined ? undefined : agent.value === null ? null : { left: agent.value, low: agentLow(agent.value, waiting) },
     can: { deposit: can(viewer, "finance.deposit"), withdraw: payer },
     /** website accounts a withdrawal can be paid from (only for staff who pay) */
     payFrom: payer ? (await payoutAccounts()).map((a) => ({ id: a.id, bankCode: a.bankCode, accountNo: a.accountNo, accountName: a.accountName })) : [],
@@ -445,15 +442,6 @@ export async function getTickerPage() {
   const s = await getSettings();
   const notes = tickerNotes(s.ticker, s.site);
   return { ticker: { ...s.ticker, notes }, legacy: s.ticker.notes === null && notes.length > 0, now: Date.now() };
-}
-
-export async function getAdminNews() {
-  await requireEmployee("content.manage");
-  await io();
-  const rows = await q<{ id: number; title: string; body: string; pinned: number; published: number; created_at: number; i18n: string | null }>(
-    "SELECT * FROM news ORDER BY pinned DESC, created_at DESC LIMIT 200",
-  );
-  return rows.map(({ i18n, ...n }) => ({ ...n, i18n: json.parse<Record<string, Record<string, string>>>(i18n, {}) }));
 }
 
 export async function getAllSettings() {
@@ -710,8 +698,9 @@ export async function getAdminGame() {
   const [agent, open, recent, daily, accounts, sync, todayMoves] = await Promise.all([
     cfg
       ? getAgent().then(
-          (a) => ({ ok: true as const, balance: a.balance, credits: a.credits, name: a.username }),
-          (error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message.slice(0, 160) : "error" }),
+          (a) => ({ ok: true as const, balance: a.balance, credits: a.credits }),
+          // What went wrong stays in the server log: it can name the agent account and pussy888's address.
+          (error: unknown) => (console.error("[pussy888] agent:", error instanceof Error ? error.message : error), { ok: false as const }),
         )
       : Promise.resolve(null),
     q<TransferRow & { name: string; phone: string | null }>(
@@ -749,16 +738,14 @@ export async function getAdminGame() {
     reason: t.reason,
     status: t.status,
     code: t.code,
-    message: t.message,
+    message: redact(t.message, pussy888Hidden()),
     checks: Number(t.checks),
     createdAt: Number(t.created_at),
     staff: t.staff ?? null,
   });
   return {
     configured: !!cfg,
-    agentName: cfg?.agent ?? null,
     bahtPerCredit: cfg?.bahtPerCredit ?? null,
-    apiUrl: cfg?.apiUrl ?? null,
     secretReady: gameSecretReady(),
     agent,
     accounts: { total: Number(accounts?.n ?? 0), disabled: Number(accounts?.disabled ?? 0) },
