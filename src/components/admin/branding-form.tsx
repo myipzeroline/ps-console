@@ -15,6 +15,7 @@ import type { AnyActionResult } from "@/lib/action";
 import { saveBrandingAction, setBrandImageAction } from "@/server/actions/admin";
 import type { BrandDefaults } from "@/server/data/branding";
 import { imageSrc } from "@/domain/media-ref";
+import builtInLogo from "@/assets/brand/pussymobi-logo.webp";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -176,14 +177,23 @@ function ImageSection({ branding }: { branding: Branding }) {
       <p className="mt-1 text-xs text-ink-3">{bd.fileRule}</p>
       <ul className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {BRAND_SLOTS.map((slot) => (
-          <ImageSlot key={slot} slot={slot} file={branding[slot]} />
+          <ImageSlot key={slot} slot={slot} file={branding[slot]} siteLogo={slot === "adminLogo" ? branding.logo : null} />
         ))}
       </ul>
     </Card>
   );
 }
 
-function ImageSlot({ slot, file }: { slot: BrandSlot; file: string | null }) {
+/** What each slot shows until staff upload their own (the member site carries the same files). */
+const BUILT_IN: Record<BrandSlot, string> = {
+  logo: builtInLogo.src,
+  adminLogo: builtInLogo.src,
+  icon: "/static/brand/icon.png",
+  share: "/static/brand/share.jpg",
+};
+
+/** `siteLogo`: the uploaded site logo, which an empty back-office logo falls back to. */
+function ImageSlot({ slot, file, siteLogo }: { slot: BrandSlot; file: string | null; siteLogo: string | null }) {
   const bd = useI18n().t.admin.content.branding;
   const ask = useConfirm();
   const toast = useToast();
@@ -196,11 +206,16 @@ function ImageSlot({ slot, file }: { slot: BrandSlot; file: string | null }) {
         <p className="text-xs text-ink-3">{bd.hints[slot]}</p>
       </div>
       <div className={`grid h-28 place-items-center rounded-control p-3 ${slot === "adminLogo" ? "bg-ink text-on-deep-2" : "bg-panel text-ink-3"}`}>
-        {file ? (
+        {file || siteLogo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageSrc(file, 640) ?? ""} alt={bd.slots[slot]} className="max-h-full max-w-full object-contain" />
+          <img src={imageSrc(file ?? siteLogo, 640) ?? ""} alt={bd.slots[slot]} className="max-h-full max-w-full object-contain" />
         ) : (
-          <span className="text-xs">{slot === "share" ? bd.noImage : bd.builtIn}</span>
+          // Nothing uploaded: show the picture the sites use instead, so staff see what is live
+          <figure className="flex size-full flex-col items-center justify-center gap-1.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={BUILT_IN[slot]} alt={bd.slots[slot]} className="min-h-0 max-w-full flex-1 object-contain" />
+            <figcaption className="text-xs">{bd.builtIn}</figcaption>
+          </figure>
         )}
       </div>
       <div className="flex flex-wrap gap-2">

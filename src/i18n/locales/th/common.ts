@@ -1,6 +1,6 @@
 /** Words and short UI strings shared by every part of the site and the back office. */
 export const common = {
-  brand: "โชคประทาน",
+  brand: "PussyMobi",
   close: "ปิด",
   closeNotification: "ปิดการแจ้งเตือน",
   done: "เรียบร้อย",
