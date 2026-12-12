@@ -13,9 +13,12 @@ import { rollupStats } from "@/server/stats/rollup";
 import { sealAudit, verifyAudit } from "./audit";
 import { processPaymentEvents, reconcileGatewayDeposits } from "./payments";
 import { processPayoutEvents, reconcilePayouts } from "./payouts";
+import { matchBankNotices, readBankMessages, releaseHeldAmounts } from "./bank-notices";
+import { sendTelegramTick } from "./telegram";
 
 /**
- * Background work: expire deposits, credit deposits paid through a payment gateway, settle pussy888 transfers whose answer was lost, push money waiting
+ * Background work: expire deposits, credit deposits paid through a payment gateway or matched from the banks'
+ * LINE notifications (and tell the staff's Telegram), settle pussy888 transfers whose answer was lost, push money waiting
  * in website wallets into the game, copy pussy888's daily figures, pay referral commission and weekly
  * cashback, seal the audit log, and clean up old rows. Every app instance runs the timer, but MariaDB
  * named locks let only one of them do each kind of work at a time.
@@ -31,6 +34,8 @@ type State = {
   ticking: boolean;
   gaming: boolean;
   paying?: boolean;
+  banking?: boolean;
+  telegramming?: boolean;
 };
 const state = ((globalThis as unknown as { __pussymobiScheduler?: State }).__pussymobiScheduler ??= {
   lastTick: 0,
@@ -42,6 +47,8 @@ const state = ((globalThis as unknown as { __pussymobiScheduler?: State }).__pus
 export const LOCK_NAME = "pussymobi-admin:scheduler";
 const GAME_LOCK = "pussymobi-admin:game";
 const PAY_LOCK = "pussymobi-admin:payments";
+const BANK_LOCK = "pussymobi-admin:bank-notices";
+const TELEGRAM_LOCK = "pussymobi-admin:telegram";
 /** Set SCHEDULER=off to run this instance without background work. */
 export const schedulerEnabled = () => process.env.SCHEDULER !== "off";
 
@@ -71,6 +78,8 @@ export async function tick(now = Date.now()) {
       await job("weekly cashback", () => payWeeklyCashback(now));
       await job("referral commission", () => payReferralCommission(now));
       await job("deposit expiry", () => expireDeposits(now));
+      // Before migration 19 there are no held amounts.
+      await job("held deposit amounts", () => tolerateMissingColumn(() => releaseHeldAmounts(now), 0));
       if (now - state.lastPrune > PRUNE_EVERY) {
         await job("pruning", async () => {
           await pruneEmployeeSessions(now);
@@ -101,6 +110,60 @@ export async function tick(now = Date.now()) {
   // pussy888 and payment-gateway calls can be slow: each runs under its own lock so they never hold up the jobs above.
   void gameTick(now).catch((error) => console.error("[scheduler] pussy888", error));
   void paymentTick(now).catch((error) => console.error("[scheduler] payments", error));
+  // Catch up on bank messages of the last two days (a LINE connection that was down), and Telegram.
+  void bankTick(now).catch((error) => console.error("[scheduler] bank notices", error));
+  void telegramTick(now).catch((error) => console.error("[scheduler] telegram", error));
+}
+
+/** Bank notifications from LINE: read the new messages, then match notices to deposits (crediting them). */
+export async function bankTick(now = Date.now(), freshOnly = false) {
+  if (state.banking) return;
+  state.banking = true;
+  try {
+    await withLock(BANK_LOCK, async () => {
+      await job("bank messages", () => tolerateMissingTable(() => tolerateMissingColumn(() => readBankMessages(now, freshOnly), 0), 0));
+      await job("bank matching", () => tolerateMissingTable(() => tolerateMissingColumn(() => matchBankNotices(now), 0), 0));
+    });
+  } finally {
+    state.banking = false;
+  }
+}
+
+/** Telegram messages due; under their own lock, so a slow Telegram never holds up crediting. */
+export async function telegramTick(now = Date.now()) {
+  if (state.telegramming) return;
+  state.telegramming = true;
+  try {
+    await withLock(TELEGRAM_LOCK, async () => {
+      await job("telegram", () => tolerateMissingTable(() => sendTelegramTick(now), 0));
+    });
+  } finally {
+    state.telegramming = false;
+  }
+}
+
+/** One cheap query every few seconds: a fresh bank message to read, a notice to match, or a Telegram message due. */
+export async function bankWatch(now = Date.now()) {
+  if (state.banking && state.telegramming) return;
+  const work = await tolerateMissingTable(
+    () =>
+      tolerateMissingColumn(
+        () =>
+          q1<{ b: number; t: number }>(
+            `SELECT (EXISTS (SELECT 1 FROM bank_notices WHERE status = 'new')
+                  OR EXISTS (SELECT 1 FROM line_messages m
+                             JOIN bank_accounts a ON a.notify_mid = m.mid AND a.notify_source IS NOT NULL AND a.archived_at IS NULL
+                             WHERE m.sent_at >= ? AND NOT EXISTS (SELECT 1 FROM bank_notices n WHERE n.line_message_id = m.message_id))) AS b,
+                    EXISTS (SELECT 1 FROM telegram_outbox WHERE status = 'pending' AND next_at <= ?) AS t`,
+            now - 10 * 60_000,
+            now,
+          ),
+        undefined,
+      ),
+    undefined,
+  );
+  if (Number(work?.b) === 1) void bankTick(now, true).catch((error) => console.error("[scheduler] bank notices", error));
+  if (Number(work?.t) === 1) void telegramTick(now).catch((error) => console.error("[scheduler] telegram", error));
 }
 
 /** Payment-gateway deposits: callbacks to act on, and open payins to ask the gateway about. */
@@ -183,6 +246,7 @@ export function startScheduler() {
     state.timer.unref?.();
     state.payTimer = setInterval(() => {
       paymentWatch().catch((error) => console.error("[scheduler] payment watch failed", error));
+      bankWatch().catch((error) => console.error("[scheduler] bank watch failed", error));
     }, PAY_WATCH_MS);
     state.payTimer.unref?.();
     tick().catch((error) => console.error("[scheduler] first tick failed", error));

@@ -12,7 +12,7 @@ import { gatewayLogoSrc } from "@/server/data/payments";
 import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
 import { type MemberListView, type MemberSort } from "@/domain/member-list";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
-import { json, q, q1, tolerateMissingTable } from "@/server/db";
+import { json, q, q1, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
 import { can, type Employee } from "@/server/services/employee-auth";
 import { listBanners } from "@/server/services/banners";
 import type { DepositRow, WithdrawalRow } from "@/server/services/finance";
@@ -33,6 +33,7 @@ import type { TransferRow } from "@/server/services/game-wallet";
 import { memberLevel, recentLevelUps } from "@/server/services/levels";
 import { listLobbyGames } from "@/server/services/lobby";
 import { cdnReady } from "@/server/cdn";
+import { listContacts } from "@/server/line/records";
 
 /** Whether the SMS provider the member app sends one-time codes with is configured in this environment. */
 const smsConfigured = () => {
@@ -512,11 +513,32 @@ export async function getBanksPage(selected?: number) {
   await io();
   const accounts = await listBankAccounts({ includeArchived: true });
   const current = accounts.find((a) => a.id === selected) ?? accounts.find((a) => a.archivedAt === null) ?? null;
+  // LINE bindings (migration 19): the bank's LINE account per deposit account, and when it last reported money.
+  const ready = await tolerateMissingColumn(async () => (await q("SELECT notify_mid FROM bank_accounts LIMIT 0"), true), false);
+  const mids = [...new Set(accounts.flatMap((a) => (a.notify ? [a.notify.mid] : [])))];
+  const [names, last, contacts] = await Promise.all([
+    mids.length ? q<{ mid: string; name: string }>("SELECT mid, name FROM line_contacts WHERE mid IN (?)", mids) : Promise.resolve([]),
+    ready
+      ? tolerateMissingTable(
+          () => q<{ id: number; at: number }>("SELECT bank_account_id AS id, MAX(received_at) AS at FROM bank_notices WHERE kind = 'incoming' AND bank_account_id IS NOT NULL GROUP BY bank_account_id"),
+          [],
+        )
+      : Promise.resolve([]),
+    // Only the owner binds: only they see the LINE contacts kept.
+    ready && viewer.isOwner ? listContacts().then((list) => list.filter((c) => c.recorded).map((c) => ({ mid: c.mid, name: c.name }))) : Promise.resolve([]),
+  ]);
   return {
     accounts,
     current,
     moves: current ? await bankMoves(current.id, 200) : [],
     can: { manage: can(viewer, "banks.manage"), adjust: can(viewer, "banks.adjust") },
+    line: {
+      ready,
+      canBind: viewer.isOwner,
+      contacts,
+      names: Object.fromEntries(names.map((n) => [n.mid, n.name])) as Record<string, string>,
+      lastNotice: Object.fromEntries(last.map((l) => [Number(l.id), Number(l.at)])) as Record<number, number>,
+    },
   };
 }
 

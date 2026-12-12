@@ -37,6 +37,8 @@ export const shell: typeof th = {
     lobby: "ဝဘ်ဆိုက်ဂိမ်းများ",
     payments: "ငွေပေးချေမှုလမ်းကြောင်းများ",
     bankList: "ဘဏ်စာရင်း",
+    bankNotices: "LINE မှ ငွေဝင်",
+    telegram: "Telegram",
     ticker: "ရွေ့လျားစာတန်း",
   },
   denied: {

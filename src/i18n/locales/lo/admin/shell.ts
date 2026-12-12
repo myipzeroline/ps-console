@@ -37,6 +37,8 @@ export const shell: typeof th = {
     lobby: "ເກມໜ້າເວັບ",
     payments: "ຊ່ອງທາງຊຳລະເງິນ",
     bankList: "ລາຍຊື່ທະນາຄານ",
+    bankNotices: "ເງິນເຂົ້າຈາກ LINE",
+    telegram: "Telegram",
     ticker: "ແຖບຂໍ້ຄວາມເລື່ອນ",
   },
   denied: {

@@ -444,10 +444,83 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE withdrawals ADD KEY IF NOT EXISTS withdrawals_payout (payout_status, payout_checked_at)",
     ],
   },
+  {
+    version: 19,
+    name: "bank notices from LINE and Telegram notices",
+    statements: [
+      // The LINE account (a bank's official account) whose notifications report money coming into this bank
+      // account, how to read them, and from when (messages before the binding are never read).
+      `ALTER TABLE bank_accounts
+        ADD COLUMN IF NOT EXISTS notify_source VARCHAR(10) NULL,
+        ADD COLUMN IF NOT EXISTS notify_mid VARCHAR(40) NULL,
+        ADD COLUMN IF NOT EXISTS notify_since BIGINT NULL`,
+      "ALTER TABLE bank_accounts ADD KEY IF NOT EXISTS bank_accounts_notify (notify_mid)",
+      // A bank deposit holds its amount on its account (match_slot = 1) while it can be paid and for a while
+      // after, so MariaDB refuses a second deposit asking for the same amount there; notice_id is the bank
+      // notice that paid it (each notice pays one deposit, each deposit is paid by one notice).
+      `ALTER TABLE deposits
+        ADD COLUMN IF NOT EXISTS match_slot TINYINT NULL,
+        ADD COLUMN IF NOT EXISTS notice_id BIGINT NULL`,
+      "ALTER TABLE deposits ADD UNIQUE KEY IF NOT EXISTS deposits_held_amount (bank_account_id, amount, match_slot)",
+      "ALTER TABLE deposits ADD UNIQUE KEY IF NOT EXISTS deposits_notice (notice_id)",
+      "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_account_time (bank_account_id, created_at)",
+      "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_held (match_slot)",
+      // Each LINE message from a bound bank account, read once: what it says, and what became of it.
+      `CREATE TABLE IF NOT EXISTS bank_notices (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        line_message_id VARCHAR(32) NOT NULL,
+        sender_mid VARCHAR(40) NOT NULL,
+        source VARCHAR(10) NOT NULL,
+        kind VARCHAR(12) NOT NULL,
+        bank_account_id INT NULL,
+        account_hint VARCHAR(30) NULL,
+        amount BIGINT NULL,
+        balance BIGINT NULL,
+        bank_at BIGINT NULL,
+        received_at BIGINT NOT NULL,
+        from_name VARCHAR(120) NULL,
+        from_account VARCHAR(30) NULL,
+        from_bank VARCHAR(60) NULL,
+        text TEXT NULL,
+        fingerprint VARCHAR(100) NULL,
+        status VARCHAR(10) NOT NULL,
+        reason VARCHAR(30) NULL,
+        deposit_id INT NULL,
+        suggested_deposit_id INT NULL,
+        matched_by VARCHAR(10) NULL,
+        handled_by INT NULL,
+        handled_at BIGINT NULL,
+        handled_note VARCHAR(255) NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY bank_notices_message (line_message_id),
+        UNIQUE KEY bank_notices_fingerprint (fingerprint),
+        UNIQUE KEY bank_notices_deposit (deposit_id),
+        KEY bank_notices_status (status, id),
+        KEY bank_notices_received (received_at)
+      ) ${T}`,
+      // Messages for the staff's Telegram chats, sent by the scheduler and tried again until they go (once per dedupe key).
+      `CREATE TABLE IF NOT EXISTS telegram_outbox (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        chat VARCHAR(10) NOT NULL,
+        dedupe VARCHAR(80) NOT NULL,
+        text TEXT NOT NULL,
+        status VARCHAR(8) NOT NULL DEFAULT 'pending',
+        attempts INT NOT NULL DEFAULT 0,
+        next_at BIGINT NOT NULL,
+        sent_at BIGINT NULL,
+        error VARCHAR(255) NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY telegram_outbox_once (dedupe),
+        KEY telegram_outbox_due (status, next_at)
+      ) ${T}`,
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */
 export const APP_TABLES = [
+  "telegram_outbox",
+  "bank_notices",
   "payment_events",
   "payment_gateways",
   "lobby_games",

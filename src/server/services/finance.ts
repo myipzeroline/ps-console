@@ -103,13 +103,18 @@ export async function approveDeposit(
   actorId: number | null,
   now = Date.now(),
   ip: string | null = null,
-  opts: { gateway?: boolean } = {},
+  opts: { gateway?: boolean; bank?: "late" | "staff" } = {},
 ): Promise<{ ok: true } | Fail> {
   const e = await errorsT();
   return tx(async () => {
     const d = await q1<DepositRow>("SELECT * FROM deposits WHERE id = ? FOR UPDATE", depositId);
     if (!d) return { ok: false as const, error: e.wallet.depositNotFound };
-    const late = opts.gateway === true && d.status === "expired" && d.method === "gateway";
+    // Closed deposits are credited only on proof of payment: the gateway's word, or a bank notice that
+    // came late (bank-notices.ts) or that staff matched to it by hand.
+    const late =
+      (opts.gateway === true && d.status === "expired" && d.method === "gateway") ||
+      (opts.bank === "late" && d.status === "expired" && d.method === "bank") ||
+      (opts.bank === "staff" && (d.status === "expired" || d.status === "rejected") && d.method === "bank");
     if (d.status !== "pending" && d.status !== "awaiting" && !late) return { ok: false as const, error: e.wallet.alreadyProcessed };
     const ref = `DP${String(d.id).padStart(6, "0")}`;
     await q1("SELECT id FROM users WHERE id = ? FOR UPDATE", d.user_id);

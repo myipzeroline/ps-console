@@ -1,7 +1,8 @@
 import "server-only";
 import { BANKS } from "@/domain/banks";
 import { applyMove, archiveBlocker, type BankAccountKind } from "@/domain/bank-accounts";
-import { q, q1, run, tx } from "@/server/db";
+import { bindingProblem } from "@/domain/bank-notices";
+import { q, q1, run, tolerateMissingColumn, tx } from "@/server/db";
 import { audit, changes } from "./audit";
 
 /**
@@ -21,6 +22,8 @@ export interface BankAccount {
   sort: number;
   note: string | null;
   archivedAt: number | null;
+  /** the bank's LINE account whose notifications credit deposits to this account (migration 19) */
+  notify: { source: string; mid: string; since: number | null } | null;
 }
 
 type Row = {
@@ -34,6 +37,9 @@ type Row = {
   sort: number;
   note: string | null;
   archived_at: number | null;
+  notify_source?: string | null;
+  notify_mid?: string | null;
+  notify_since?: number | null;
 };
 
 const toAccount = (r: Row): BankAccount => ({
@@ -47,6 +53,7 @@ const toAccount = (r: Row): BankAccount => ({
   sort: Number(r.sort),
   note: r.note,
   archivedAt: r.archived_at === null ? null : Number(r.archived_at),
+  notify: r.notify_source && r.notify_mid ? { source: r.notify_source, mid: r.notify_mid, since: r.notify_since == null ? null : Number(r.notify_since) } : null,
 });
 
 export async function listBankAccounts({ kind, includeArchived = false }: { kind?: BankAccountKind; includeArchived?: boolean } = {}): Promise<BankAccount[]> {
@@ -95,7 +102,10 @@ export interface BankAccountInput {
   note: string;
 }
 
-export type BankError = "notFound" | "invalid" | "duplicate" | "balance" | "open" | "amount";
+export type BankError = "notFound" | "invalid" | "duplicate" | "balance" | "open" | "amount" | "notifySource" | "notifyMid";
+
+/** The LINE binding asked for by the form (owners only); undefined keeps the stored one. */
+export type NotifyInput = { source: string | null; mid: string | null };
 
 function clean(input: BankAccountInput): BankAccountInput | null {
   const accountNo = String(input?.accountNo ?? "").replace(/\D/g, "");
@@ -107,11 +117,26 @@ function clean(input: BankAccountInput): BankAccountInput | null {
   return { kind: input.kind, bankCode: input.bankCode, accountNo, accountName, active: !!input.active, sort, note: String(input.note ?? "").trim().slice(0, 255) };
 }
 
-/** Create (id null) or edit an account. The balance is never edited here: only adjustments move it. */
-export async function saveBankAccount(id: number | null, input: BankAccountInput, actor: { id: number; ip: string | null }, now = Date.now()): Promise<{ ok: true; id: number } | { ok: false; error: BankError }> {
+/**
+ * Create (id null) or edit an account. The balance is never edited here: only adjustments move it.
+ * `notify`: bind the account to its bank's LINE account (bank notices), or unbind it with nulls; left out,
+ * the binding stays, unless the account no longer fits one (another bank, a withdraw account): then it goes.
+ */
+export async function saveBankAccount(
+  id: number | null,
+  input: BankAccountInput,
+  actor: { id: number; ip: string | null },
+  now = Date.now(),
+  notify?: NotifyInput,
+): Promise<{ ok: true; id: number } | { ok: false; error: BankError }> {
   const v = clean(input);
   if (!v) return { ok: false, error: "invalid" };
-  return tx(async () => {
+  if (notify) {
+    const problem = bindingProblem(v.kind, v.bankCode, notify);
+    if (problem) return { ok: false, error: problem === "source" ? "notifySource" : "notifyMid" };
+    if (notify.mid && !(await q1("SELECT 1 FROM line_contacts WHERE mid = ?", notify.mid))) return { ok: false, error: "notifyMid" };
+  }
+  const saved = await tx(async () => {
     const twin = await q1<{ id: number }>(
       "SELECT id FROM bank_accounts WHERE kind = ? AND bank_code = ? AND account_no = ? AND archived_at IS NULL AND id <> ?",
       v.kind,
@@ -166,6 +191,30 @@ export async function saveBankAccount(id: number | null, input: BankAccountInput
     );
     return { ok: true as const, id };
   });
+  if (saved.ok) await saveBinding(saved.id, v, notify, actor, now);
+  return saved;
+}
+
+/** Writes the LINE binding asked for, or drops one the account no longer fits. Messages count from the moment of binding. */
+async function saveBinding(id: number, v: BankAccountInput, notify: NotifyInput | undefined, actor: { id: number; ip: string | null }, now: number) {
+  await tolerateMissingColumn(async () => {
+    const row = await q1<{ notify_source: string | null; notify_mid: string | null }>("SELECT notify_source, notify_mid FROM bank_accounts WHERE id = ?", id);
+    if (!row) return;
+    const before = { source: row.notify_source, mid: row.notify_mid };
+    let after: NotifyInput = before;
+    if (notify) after = notify;
+    else if ((before.source || before.mid) && bindingProblem(v.kind, v.bankCode, before)) after = { source: null, mid: null };
+    if (after.source === before.source && after.mid === before.mid) return;
+    await run(
+      "UPDATE bank_accounts SET notify_source = ?, notify_mid = ?, notify_since = ?, updated_at = ? WHERE id = ?",
+      after.source,
+      after.mid,
+      after.mid ? now : null,
+      now,
+      id,
+    );
+    await audit(actor.id, "bank.notify", `bank:${id}`, { before, after }, now, actor.ip);
+  }, undefined);
 }
 
 /** "Delete": hidden from use, history kept. Only at zero balance with no deposit still heading to it. */

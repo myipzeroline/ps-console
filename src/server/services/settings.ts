@@ -20,6 +20,8 @@ const DEFAULTS = {
   banks: DEFAULT_BANK_LIST,
   /** the home page's scrolling ticker (ticker page) */
   ticker: DEFAULT_TICKER,
+  /** staff chats for deposits matched from bank notifications (Telegram page); the bot token is sealed */
+  telegram: { enabled: false, token: null as string | null, matchedChat: "", alertsChat: "" },
 };
 
 export type SettingKey = keyof typeof DEFAULTS;

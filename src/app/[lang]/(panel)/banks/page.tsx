@@ -30,7 +30,7 @@ async function BanksBody({ searchParams }: Pick<PageProps<"/[lang]/banks">, "sea
   const groups = (["deposit", "withdraw"] as const).map((kind) => ({ kind, accounts: data.accounts.filter((a) => a.kind === kind) }));
   return (
     <div className="flex flex-col gap-8">
-      {data.can.manage && <AddBankAccount />}
+      {data.can.manage && <AddBankAccount line={data.line} />}
       {groups.map(({ kind, accounts }) => (
         <section key={kind} aria-labelledby={`banks-${kind}`}>
           <SectionTitle id={`banks-${kind}`}>
@@ -57,6 +57,16 @@ async function BanksBody({ searchParams }: Pick<PageProps<"/[lang]/banks">, "sea
                       <p className="tnum text-sm tracking-[0.04em]">{a.accountNo}</p>
                       <p className="truncate text-sm text-ink-2">{a.accountName}</p>
                       {a.note && <p className="mt-1 text-xs text-ink-3">{a.note}</p>}
+                      {a.notify && a.archivedAt === null && (
+                        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                          <Badge tone="success">{b.lineBadge}</Badge>
+                          {data.line.names[a.notify.mid] ?? a.notify.mid}
+                          <span>
+                            ·{" "}
+                            {data.line.lastNotice[a.id] ? fmt(b.lineLast, { time: formatDateTime(data.line.lastNotice[a.id], lang) }) : b.lineNever}
+                          </span>
+                        </p>
+                      )}
                     </div>
                     </div>
                     <div className="text-right">
@@ -72,9 +82,21 @@ async function BanksBody({ searchParams }: Pick<PageProps<"/[lang]/banks">, "sea
                   </div>
                   {a.archivedAt === null && (data.can.manage || data.can.adjust) && (
                     <BankAccountTools
-                      account={{ id: a.id, kind: a.kind, bankCode: a.bankCode, accountNo: a.accountNo, accountName: a.accountName, active: a.active, sort: a.sort, note: a.note, balance: a.balance }}
+                      account={{
+                        id: a.id,
+                        kind: a.kind,
+                        bankCode: a.bankCode,
+                        accountNo: a.accountNo,
+                        accountName: a.accountName,
+                        active: a.active,
+                        sort: a.sort,
+                        note: a.note,
+                        balance: a.balance,
+                        notify: a.notify ? { source: a.notify.source, mid: a.notify.mid } : null,
+                      }}
                       canManage={data.can.manage}
                       canAdjust={data.can.adjust}
+                      line={data.line}
                     />
                   )}
                 </Card>

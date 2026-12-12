@@ -4,6 +4,7 @@ import {
   Ban,
   Banknote,
   BarChart3,
+  BellRing,
   Building2,
   Gamepad2,
   ArrowLeftRight,
@@ -20,6 +21,7 @@ import {
   Palette,
   QrCode,
   ScrollText,
+  Send,
   Settings,
   Sparkles,
   UserCog,
@@ -43,6 +45,8 @@ type ItemKey =
   | "banks"
   | "bankList"
   | "payments"
+  | "bankNotices"
+  | "telegram"
   | "promotions"
   | "activities"
   | "banners"
@@ -72,6 +76,7 @@ export const NAV_GROUPS: { key: "overview" | "finance" | "games" | "members" | "
       { href: "/banks", key: "banks", icon: Landmark, need: "banks.view" },
       { href: "/bank-list", key: "bankList", icon: Building2, need: "banks.view" },
       { href: "/payments", key: "payments", icon: QrCode, need: "banks.view" },
+      { href: "/bank-notices", key: "bankNotices", icon: BellRing, need: "finance.view" },
       { href: "/transactions", key: "transactions", icon: ArrowLeftRight, need: "finance.view" },
     ],
   },
@@ -107,6 +112,7 @@ export const NAV_GROUPS: { key: "overview" | "finance" | "games" | "members" | "
       { href: "/theme", key: "theme", icon: Palette, need: "theme.manage" },
       { href: "/branding", key: "branding", icon: AppWindow, need: "settings.manage" },
       { href: "/settings", key: "settings", icon: Settings, need: "settings.manage" },
+      { href: "/telegram", key: "telegram", icon: Send, need: "settings.manage" },
       { href: "/staff", key: "staff", icon: UserCog, need: "staff.manage" },
       { href: "/line", key: "line", icon: Link2, need: "staff.manage", ownerOnly: true },
       { href: "/audit", key: "audit", icon: ScrollText, need: "audit.view" },

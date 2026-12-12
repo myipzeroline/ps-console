@@ -1,7 +1,7 @@
 /** Who is recorded among the friends of the linked LINE account, and the recorded messages. */
 import "server-only";
 import { CHAT_PAGE_SIZES, FRIENDS_TTL_MS, type MessageType } from "@/domain/line";
-import { json, q, q1, run } from "@/server/db";
+import { json, q, q1, run, tolerateMissingColumn } from "@/server/db";
 import type { SavedMessage } from "./events";
 import { flexText } from "./flex";
 import { sessionDelete, sessionGet, sessionSet } from "./store";
@@ -94,7 +94,9 @@ export async function stopRecording(mid: string) {
 }
 
 export async function isRecorded(mid: string): Promise<boolean> {
-  return !!(await q1("SELECT 1 FROM line_contacts WHERE mid = ? AND recorded = 1", mid));
+  if (await q1("SELECT 1 FROM line_contacts WHERE mid = ? AND recorded = 1", mid)) return true;
+  // A bank's official account bound to one of the website's bank accounts (bank notices) is always kept.
+  return tolerateMissingColumn(async () => !!(await q1("SELECT 1 FROM bank_accounts WHERE notify_mid = ? AND archived_at IS NULL LIMIT 1", mid)), false);
 }
 
 /** LINE may deliver a message again; the first copy (and an unsend) stays. */

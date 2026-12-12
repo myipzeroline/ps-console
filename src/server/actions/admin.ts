@@ -47,6 +47,8 @@ import { deleteLobbyGame, moveLobbyGame, saveLobbyGame, setLobbyGameImage } from
 import type { GatewayInput } from "@/domain/payment-gateways";
 import { moveBank, switchBank, type BankListError } from "@/server/services/bank-list";
 import { saveTicker } from "@/server/services/ticker";
+import { dismissNotice, linkNotice } from "@/server/services/bank-notices";
+import { retryTelegram, saveTelegram, testTelegram, type TelegramInput } from "@/server/services/telegram";
 import { sendWithdrawalToGateway } from "@/server/services/payouts";
 import { agentCovers, agentCredit, agentLow } from "@/server/services/agent-credit";
 import { archiveGateway, checkGateway, renewGatewayToken, saveGateway, setGatewayLogo, type GatewaySaveError } from "@/server/services/payment-gateways";
@@ -289,14 +291,98 @@ const bankMessage = (e: Dict["errors"], error: BankError) =>
     balance: e.admin.bankArchiveBalance,
     open: e.admin.bankArchiveOpen,
     amount: e.admin.bankAmount,
+    notifySource: e.admin.bankNotifySource,
+    notifyMid: e.admin.bankNotifyMid,
   })[error];
 
-export async function saveBankAccountAction(id: number | null, input: BankAccountInput): Promise<ActionResult> {
+/**
+ * `notify` (the form sends it to owners only): the bank's LINE account whose notifications credit deposits
+ * to this account. Only an owner binds it: it decides which messages are believed as money.
+ */
+export async function saveBankAccountAction(id: number | null, input: BankAccountInput, notify?: { source: string | null; mid: string | null }): Promise<ActionResult> {
   const g = await gate("banks.manage");
   if ("refusal" in g) return g.refusal;
   if (id !== null && !isId(id)) return { ok: false, error: g.e.admin.bankNotFound };
-  const r = await saveBankAccount(id, input, { id: g.viewer.id, ip: g.ip });
+  if (notify !== undefined && !g.viewer.isOwner) return { ok: false, error: g.e.admin.bankNotifyOwner };
+  const binding =
+    notify === undefined
+      ? undefined
+      : { source: typeof notify?.source === "string" ? notify.source : null, mid: typeof notify?.mid === "string" ? notify.mid : null };
+  const r = await saveBankAccount(id, input, { id: g.viewer.id, ip: g.ip }, Date.now(), binding);
   return r.ok ? done(g.e.admin.bankSaved) : { ok: false, error: bankMessage(g.e, r.error) };
+}
+
+/* ---------- bank notices (deposits matched from the banks' LINE notifications) ---------- */
+
+const noticeMessage = (e: Dict["errors"], error: string) =>
+  (
+    ({
+      notFound: e.admin.noticeNotFound,
+      handled: e.admin.noticeHandled,
+      depositNotFound: e.admin.noticeDepositNotFound,
+      wrongAccount: e.admin.noticeWrongAccount,
+      depositLinked: e.admin.noticeDepositLinked,
+      notIncoming: e.admin.noticeNotIncoming,
+      reason: e.admin.reasonRequired,
+    }) as Record<string, string>
+  )[error] ?? error;
+
+export async function linkBankNoticeAction(noticeId: number, depositId: number, reason: string): Promise<ActionResult> {
+  const g = await gate("finance.deposit");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(noticeId) || !isId(depositId)) return { ok: false, error: g.e.admin.noticeNotFound };
+  const r = await linkNotice(noticeId, depositId, reasonOf(reason), { id: g.viewer.id, ip: g.ip, name: g.viewer.name });
+  return r.ok ? done(g.e.admin.noticeLinked) : { ok: false, error: noticeMessage(g.e, r.error) };
+}
+
+export async function dismissBankNoticeAction(noticeId: number, reason: string): Promise<ActionResult> {
+  const g = await gate("finance.deposit");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(noticeId)) return { ok: false, error: g.e.admin.noticeNotFound };
+  const r = await dismissNotice(noticeId, reasonOf(reason), { id: g.viewer.id, ip: g.ip, name: g.viewer.name });
+  return r.ok ? done(g.e.admin.noticeDismissed) : { ok: false, error: noticeMessage(g.e, r.error) };
+}
+
+/* ---------- Telegram ---------- */
+
+const telegramMessage = (e: Dict["errors"], error: string) =>
+  (
+    ({
+      token: e.admin.telegramToken,
+      chat: e.admin.telegramChat,
+      alertsChat: e.admin.telegramAlertsChat,
+      noKey: e.admin.telegramNoKey,
+      needToken: e.admin.telegramNeedToken,
+    }) as Record<string, string>
+  )[error];
+
+const telegramInput = (raw: unknown): TelegramInput => {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const text = (k: string, max: number) => (typeof r[k] === "string" ? (r[k] as string).slice(0, max) : "");
+  return { enabled: r.enabled === true, clearToken: r.clearToken === true, token: text("token", 120), matchedChat: text("matchedChat", 60), alertsChat: text("alertsChat", 60) };
+};
+
+export async function saveTelegramAction(raw: unknown): Promise<ActionResult> {
+  const g = await gate("settings.manage");
+  if ("refusal" in g) return g.refusal;
+  const r = await saveTelegram(telegramInput(raw), { id: g.viewer.id, ip: g.ip });
+  return r.ok ? done(g.e.admin.telegramSaved) : { ok: false, error: telegramMessage(g.e, r.error) };
+}
+
+export async function testTelegramAction(raw: unknown): Promise<ActionResult> {
+  const g = await gate("settings.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!limitLocal(`telegram-test:${g.viewer.id}`, 6, 60_000).ok) return { ok: false, error: g.e.generic.tooFast };
+  const r = await testTelegram(telegramInput(raw));
+  return r.ok ? { ok: true, message: g.e.admin.telegramTestOk } : { ok: false, error: telegramMessage(g.e, r.error) ?? fmt(g.e.admin.telegramTestFailed, { error: r.error }) };
+}
+
+export async function retryTelegramAction(): Promise<ActionResult> {
+  const g = await gate("settings.manage");
+  if ("refusal" in g) return g.refusal;
+  const n = await retryTelegram();
+  await audit(g.viewer.id, "telegram.retry", "settings:telegram", { messages: n }, Date.now(), g.ip);
+  return done(fmt(g.e.admin.telegramRetried, { n }));
 }
 
 export async function archiveBankAccountAction(id: number): Promise<ActionResult> {

@@ -36,6 +36,8 @@ export const shell = {
     lobby: "เกมหน้าเว็บ",
     payments: "ช่องทางชำระเงิน",
     bankList: "รายชื่อธนาคาร",
+    bankNotices: "เงินเข้าจาก LINE",
+    telegram: "Telegram",
     ticker: "แถบข้อความเลื่อน",
   },
   denied: {
