@@ -15,6 +15,10 @@ import { requireEmployee } from "@/server/session";
 import { redact } from "@/domain/redact";
 import { REPORT_EXTRA, type ReportId } from "@/domain/reports";
 import { pussy888Hidden } from "@/server/pussy888";
+import { addDays, dayStartMs } from "@/core/rules/time";
+import { tournamentWeek } from "@/domain/activities";
+import { activityBuckets, NONE } from "@/server/stats/activities";
+import { results as tournamentResults } from "@/server/services/tournament";
 
 export type ColumnKind = "text" | "int" | "baht" | "pct" | "datetime" | "date";
 export interface ReportColumn {
@@ -455,6 +459,85 @@ async function staff(r: DateRange, R: ReportsDict): Promise<ReportTable> {
   };
 }
 
+/** The point activities per day: the wheel, check-ins, missions, the shop and VIP level-ups. */
+async function activities(r: DateRange, R: ReportsDict): Promise<ReportTable> {
+  const c = R.activities.cols;
+  const day = { ...r, bucket: "day" as const };
+  const b = await activityBuckets(day);
+  const at = (m: Map<number, typeof NONE>, key: number) => m.get(key) ?? NONE;
+  return {
+    columns: [
+      { key: "day", label: c.day, kind: "date" },
+      { key: "spins", label: c.spins, kind: "int", total: true },
+      { key: "wheelPoints", label: c.wheelPoints, kind: "int", total: true },
+      { key: "wheelPaid", label: c.wheelPaid, kind: "baht", total: true },
+      { key: "checkins", label: c.checkins, kind: "int", total: true },
+      { key: "checkinPoints", label: c.checkinPoints, kind: "int", total: true },
+      { key: "missions", label: c.missions, kind: "int", total: true },
+      { key: "missionPoints", label: c.missionPoints, kind: "int", total: true },
+      { key: "trades", label: c.trades, kind: "int", total: true },
+      { key: "shopPoints", label: c.shopPoints, kind: "int", total: true },
+      { key: "shopPaid", label: c.shopPaid, kind: "baht", total: true },
+      { key: "levelUps", label: c.levelUps, kind: "int", total: true },
+      { key: "levelPaid", label: c.levelPaid, kind: "baht", total: true },
+    ],
+    rows: bucketsOf(day).map(({ key, startMs }) => ({
+      day: startMs,
+      spins: at(b.wheel, key).n,
+      wheelPoints: at(b.wheel, key).a,
+      wheelPaid: at(b.wheel, key).b,
+      checkins: at(b.checkins, key).n,
+      checkinPoints: at(b.checkins, key).a,
+      missions: at(b.missions, key).n,
+      missionPoints: at(b.missions, key).a,
+      trades: at(b.shop, key).n,
+      shopPoints: at(b.shop, key).a,
+      shopPaid: at(b.shop, key).b,
+      levelUps: at(b.levels, key).n,
+      levelPaid: at(b.levels, key).b,
+    })),
+  };
+}
+
+/** The tournament's settled places in the weeks that start in the period, newest week first. */
+async function tournament(r: DateRange, viewer: Employee, R: ReportsDict): Promise<ReportTable> {
+  const c = R.tournament.cols;
+  const weeks: string[] = [];
+  for (let k = tournamentWeek(r.startMs).key; dayStartMs(k) < r.endMs && weeks.length < 106; k = addDays(k, 7)) weeks.push(k);
+  const rows = await tournamentResults(weeks);
+  const full = can(viewer, "members.contact");
+  const status = R.t.admin.content.tournament.statuses;
+  return {
+    columns: [
+      { key: "week", label: c.week, kind: "date" },
+      { key: "place", label: c.place, kind: "int" },
+      { key: "name", label: c.name, kind: "text" },
+      { key: "phone", label: c.phone, kind: "text" },
+      { key: "bets", label: c.bets, kind: "baht" },
+      { key: "prize", label: c.prize, kind: "baht" },
+      { key: "paid", label: c.paid, kind: "baht", total: true },
+      { key: "status", label: c.status, kind: "text" },
+      { key: "decided", label: c.decided, kind: "datetime" },
+      { key: "staff", label: c.staff, kind: "text" },
+      { key: "note", label: c.note, kind: "text" },
+    ],
+    rows: rows.map((x) => ({
+      week: dayStartMs(x.week),
+      place: x.rank,
+      name: x.name,
+      phone: full ? x.phone : maskPhone(x.phone),
+      bets: x.bets,
+      prize: x.prize,
+      paid: x.status === "paid" ? x.prize : 0,
+      status: status[x.status],
+      decided: x.decidedAt,
+      staff: x.staff ?? "",
+      note: x.note ?? "",
+    })),
+    note: R.tournament.note,
+  };
+}
+
 /* ---------------- entry ---------------- */
 
 export async function getReport(id: ReportId, input: { period?: string; from?: string; to?: string }, { forExport = false } = {}) {
@@ -482,6 +565,10 @@ export async function getReport(id: ReportId, input: { period?: string; from?: s
         return finance(range, viewer, R);
       case "promotions":
         return promotions(range, R);
+      case "activities":
+        return activities(range, R);
+      case "tournament":
+        return tournament(range, viewer, R);
       case "rewards":
         return rewards(range, await stats(), R);
       case "weeklycashback":

@@ -3,18 +3,13 @@ import "server-only";
 // so the admin layout gate alone does not stop a page from reading admin data.
 import { io } from "next/cache";
 import { bankList, maskAccount, maskPhone } from "@/domain/banks";
-import { canPayByHand, canRefund, leftToPay, payoutInFlight } from "@/domain/withdrawals";
 import { tickerNotes } from "@/domain/ticker";
-import { activeGateways } from "@/server/payments/gateways";
-import { payoutGateways } from "@/server/services/payouts";
-import { gatewayLogoSrc } from "@/server/data/payments";
 import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
 import { type MemberListView, type MemberSort } from "@/domain/member-list";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
 import { json, q, q1, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
 import { can, type Employee } from "@/server/services/employee-auth";
 import { listBanners } from "@/server/services/banners";
-import type { DepositRow, WithdrawalRow } from "@/server/services/finance";
 import { pointsOf } from "@/server/services/points";
 import { blockedAmong, blocksFor, listBlocks, othersBlocked, type BlockRow } from "@/server/services/blocklist";
 import { isBlockKind, type Identity } from "@/domain/blocklist";
@@ -22,7 +17,7 @@ import { getSetting, getSettings } from "@/server/services/settings";
 import { listRoles, listStaff, listStaffNames } from "@/server/services/employees";
 import { recentStaffSignIns } from "@/server/logs";
 import { auditIntegrity } from "@/server/services/audit";
-import { bankMoves, listBankAccounts, payoutAccounts } from "@/server/services/banks";
+import { bankMoves, listBankAccounts } from "@/server/services/banks";
 import { getEmployee, loginUrl, needsTotpSetup, requireEmployee } from "@/server/session";
 import { redirect } from "next/navigation";
 import { gameSecretReady } from "@/server/game-secret";
@@ -30,7 +25,7 @@ import { redact } from "@/domain/redact";
 import { getAgent, getUser, pussy888Config, pussy888Hidden, type GameUser } from "@/server/pussy888";
 import { lastStatsSync } from "@/server/services/game-stats";
 import type { TransferRow } from "@/server/services/game-wallet";
-import { memberLevel, recentLevelUps } from "@/server/services/levels";
+import { memberLevel } from "@/server/services/levels";
 import { listLobbyGames } from "@/server/services/lobby";
 import { cdnReady } from "@/server/cdn";
 import { listContacts } from "@/server/line/records";
@@ -307,100 +302,6 @@ async function liveGameUser(username: string): Promise<{ user: GameUser } | { er
   }
 }
 
-type QueueUser = { phone: string | null; name: string; bank_code: string | null; bank_account: string | null; bank_name: string | null; blocked: boolean };
-
-export async function getFinanceQueues() {
-  const viewer = await requireEmployee("finance.view");
-  await io();
-  const withUser = `u.phone AS u_phone, u.name AS u_name, u.bank_code AS u_bank_code, u.bank_account AS u_bank_account, u.bank_name AS u_bank_name`;
-  type Joined<T> = T & { u_phone: string | null; u_name: string; u_bank_code: string | null; u_bank_account: string | null; u_bank_name: string | null };
-  const [deposits, withdrawals, recentDeposits, recentWithdrawals] = await Promise.all([
-    q<Joined<DepositRow>>(
-      `SELECT d.*, ${withUser} FROM deposits d JOIN users u ON u.id = d.user_id WHERE d.status = 'pending' ORDER BY d.created_at LIMIT 200`,
-    ),
-    q<Joined<WithdrawalRow>>(
-      `SELECT w.*, ${withUser} FROM withdrawals w JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.created_at LIMIT 200`,
-    ),
-    q<Joined<DepositRow & { gateway_mode: string | null }>>(
-      `SELECT d.*, g.mode AS gateway_mode, ${withUser} FROM deposits d JOIN users u ON u.id = d.user_id LEFT JOIN payment_gateways g ON g.id = d.gateway_id
-       WHERE d.status IN ('approved','rejected') ORDER BY d.reviewed_at DESC LIMIT 15`,
-    ),
-    q<Joined<WithdrawalRow & { gateway_name: string | null }>>(
-      `SELECT w.*, g.name AS gateway_name, ${withUser} FROM withdrawals w JOIN users u ON u.id = w.user_id LEFT JOIN payment_gateways g ON g.id = w.payout_gateway_id
-       WHERE w.status IN ('approved','rejected') ORDER BY w.reviewed_at DESC LIMIT 15`,
-    ),
-  ]);
-  // Gateways that can pay withdrawals (each row keeps the ones that serve its member, bank and amount).
-  const gateways = await tolerateMissingTable(() => activeGateways(), []);
-  const now = Date.now();
-  // Members on the blocklist get a warning beside each of their requests (checked on the real details).
-  const people = new Map<number, Identity>();
-  for (const r of [...deposits, ...withdrawals]) {
-    people.set(r.user_id, { phone: r.u_phone, bankCode: r.u_bank_code, bankAccount: r.u_bank_account, name: r.u_name, bankName: r.u_bank_name });
-  }
-  const blocked = await blockedAmong(people);
-  // Paying a withdrawal needs the full account number; everyone else sees it masked.
-  const view = contactView(viewer);
-  const payer = can(viewer, "finance.withdraw");
-  const shape = <T extends { user_id: number }>(row: Joined<T>, fullAccount: boolean) => {
-    const { u_phone, u_name, u_bank_code, u_bank_account, u_bank_name, ...rest } = row;
-    const user: QueueUser = {
-      phone: view.phone(u_phone),
-      name: u_name,
-      bank_code: u_bank_code,
-      bank_account: fullAccount ? u_bank_account : view.account(u_bank_account),
-      bank_name: u_bank_name,
-      blocked: blocked.has(row.user_id),
-    };
-    return { ...(rest as unknown as T), user };
-  };
-  return {
-    serverNow: Date.now(),
-    can: { deposit: can(viewer, "finance.deposit"), withdraw: payer },
-    /** website accounts a withdrawal can be paid from (only for staff who pay) */
-    payFrom: payer ? (await payoutAccounts()).map((a) => ({ id: a.id, bankCode: a.bankCode, accountNo: a.accountNo, accountName: a.accountName })) : [],
-    deposits: deposits.map((d) => shape(d, false)),
-    withdrawals: withdrawals.map((w) => {
-      const s = shape(w, payer);
-      const track = {
-        status: w.status,
-        amount: Number(w.amount),
-        payout_method: w.payout_method ?? null,
-        payout_status: w.payout_status ?? null,
-        payout_at: w.payout_at === null || w.payout_at === undefined ? null : Number(w.payout_at),
-        payout_paid: w.payout_paid === null || w.payout_paid === undefined ? null : Number(w.payout_paid),
-      };
-      const hand = canPayByHand(track, now);
-      return {
-        ...s,
-        bank_account: payer ? s.bank_account : maskAccount(s.bank_account),
-        payout: {
-          status: track.payout_status,
-          paid: track.payout_paid,
-          inFlight: payoutInFlight(track, now),
-          canHand: hand,
-          canRefund: canRefund(track, now),
-          owed: leftToPay(track),
-          gateways:
-            hand && track.payout_status !== "partial_success"
-              ? payoutGateways(gateways, { phone: w.u_phone, bank_code: w.bank_code, amount: Number(w.amount) }).map((g) => ({
-                  id: g.id,
-                  name: g.name,
-                  sandbox: g.mode === "sandbox",
-                  logo: gatewayLogoSrc(g.provider, g.logo),
-                }))
-              : [],
-        },
-      };
-    }),
-    recentDeposits: recentDeposits.map((d) => shape(d, false)),
-    recentWithdrawals: recentWithdrawals.map((w) => {
-      const s = shape(w, false);
-      return { ...s, bank_account: payer ? s.bank_account : maskAccount(s.bank_account) };
-    }),
-  };
-}
-
 export async function getAdminContent() {
   await requireEmployee("promotions.manage");
   await io();
@@ -603,86 +504,15 @@ export async function getBlocklistPage({ kind, search }: { kind?: string; search
 
 /** The activities page: settings and what the activities cost. */
 export async function getAdminActivities() {
-  const viewer = await requireEmployee("promotions.manage");
+  await requireEmployee("promotions.manage");
   await io();
-  const now = Date.now();
-  const today = dayStartMs(dayKey(now));
-  const week = today - 6 * 86_400_000;
-  const [settings, rule] = await Promise.all([getSetting("activities"), getSetting("points")]);
-  type Sums = { n: number; cost: number | null; paid: number | null };
-  const sums = (sql: string, since: number) => tolerateMissingTable(() => q1<Sums>(sql, since), undefined);
-  const [wheelToday, wheelWeek, wins] = await Promise.all([
-    sums("SELECT COUNT(*) AS n, SUM(cost) AS cost, SUM(prize) AS paid FROM wheel_spins WHERE created_at >= ?", today),
-    sums("SELECT COUNT(*) AS n, SUM(cost) AS cost, SUM(prize) AS paid FROM wheel_spins WHERE created_at >= ?", week),
-    tolerateMissingTable(
-      () =>
-        q<{ kind: "wheel"; id: number; user_id: number; amount: number; at: number; name: string; phone: string | null }>(
-          `SELECT 'wheel' AS kind, w.id, w.user_id, w.prize AS amount, w.created_at AS at, u.name, u.phone
-           FROM wheel_spins w JOIN users u ON u.id = w.user_id WHERE w.prize > 0 ORDER BY w.id DESC LIMIT 20`,
-        ),
-      [],
-    ),
+  const [settings, rule, ready] = await Promise.all([
+    getSetting("activities"),
+    getSetting("points"),
+    // The activity tables come with the back office's migrations: until then saving works, playing does not.
+    tolerateMissingTable(async () => (await q1("SELECT 1 AS x FROM wheel_spins LIMIT 1"), true), false),
   ]);
-  // Its own "not ready": the table (1146) or the grant on it (1142) may arrive after the others.
-  const checkinSums = async (since: number) => {
-    try {
-      const s = await q1<{ n: number; points: number | null }>("SELECT COUNT(*) AS n, SUM(points) AS points FROM member_checkins WHERE created_at >= ?", since);
-      return { n: Number(s?.n ?? 0), points: Number(s?.points ?? 0) };
-    } catch (error) {
-      if ([1146, 1142].includes((error as { errno?: number }).errno ?? 0)) return null;
-      throw error;
-    }
-  };
-  const [checkinToday, checkinWeek] = await Promise.all([checkinSums(today), checkinSums(week)]);
-  const shopFacts = async () => {
-    try {
-      const totals = async (since: number) => {
-        const r = await q1<{ n: number; points: number | null; paid: number | null }>(
-          "SELECT COUNT(*) AS n, SUM(points) AS points, SUM(credit) AS paid FROM member_redemptions WHERE created_at >= ?",
-          since,
-        );
-        return { n: Number(r?.n ?? 0), points: Number(r?.points ?? 0), paid: Number(r?.paid ?? 0) };
-      };
-      const [day, seven, recent] = await Promise.all([
-        totals(today),
-        totals(week),
-        q<{ id: number; user_id: number; points: number; credit: number; created_at: number; name: string; phone: string | null }>(
-          `SELECT r.id, r.user_id, r.points, r.credit, r.created_at, u.name, u.phone
-           FROM member_redemptions r JOIN users u ON u.id = r.user_id ORDER BY r.id DESC LIMIT 15`,
-        ),
-      ]);
-      return { today: day, week: seven, recent };
-    } catch (error) {
-      if ([1146, 1142].includes((error as { errno?: number }).errno ?? 0)) return null;
-      throw error;
-    }
-  };
-  const shop = await shopFacts();
-  const levelUps = await tolerateMissingTable(() => recentLevelUps(20), []);
-  const view = contactView(viewer);
-  const stat = (s: Sums | undefined) => ({ n: Number(s?.n ?? 0), cost: Number(s?.cost ?? 0), paid: Number(s?.paid ?? 0) });
-  return {
-    settings,
-    pointRule: rule,
-    stats: { wheelToday: stat(wheelToday), wheelWeek: stat(wheelWeek) },
-    wins: wins.map((w) => ({ ...w, amount: Number(w.amount), phone: view.phone(w.phone) })),
-    shop: shop && {
-      today: shop.today,
-      week: shop.week,
-      recent: shop.recent.map((r) => ({
-        id: Number(r.id),
-        userId: r.user_id,
-        name: r.name,
-        phone: view.phone(r.phone),
-        points: Number(r.points),
-        credit: Number(r.credit),
-        at: Number(r.created_at),
-      })),
-    },
-    checkins: checkinToday && checkinWeek ? { today: checkinToday, week: checkinWeek } : null,
-    levelUps: levelUps.map((u) => ({ ...u, phone: view.phone(u.phone) })),
-    ready: wheelToday !== undefined,
-  };
+  return { settings, pointRule: rule, ready };
 }
 
 /**

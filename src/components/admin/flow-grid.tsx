@@ -69,7 +69,7 @@ export function FlowGrid({ d, t, lang }: { d: DashboardData; t: Dict; lang: Loca
           line ? (
             <>
               <span className="tnum">{fmt(fl.matchHow, { auto: formatNumber(line.auto.n), staff: formatNumber(line.staff.n), review: formatNumber(line.review.n) })}</span>
-              <Link href="/bank-notices" className={cn(link, "ml-auto")}>
+              <Link href="/deposits?view=unmatched" className={cn(link, "ml-auto")}>
                 {fl.matchLink}
               </Link>
             </>

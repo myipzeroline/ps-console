@@ -565,6 +565,18 @@ export const MIGRATIONS: Migration[] = [
       ) ${T}`,
     ],
   },
+  {
+    version: 22,
+    name: "staff adjustments, deposits and withdrawals by time",
+    statements: [
+      // The overview lists the latest credit staff added or took by hand, and the adjustments report reads a
+      // period of them: both by type and time, not a walk through every money movement.
+      "ALTER TABLE transactions ADD KEY IF NOT EXISTS tx_type_time (type, created_at)",
+      // The deposits and withdrawals lists read a period, newest first.
+      "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_created (created_at)",
+      "ALTER TABLE withdrawals ADD KEY IF NOT EXISTS withdrawals_created (created_at)",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */

@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/primitives";
 import { fmt } from "@/i18n/format";
 import { Provide } from "@/i18n/provide";
 import { getI18n } from "@/i18n/rsc";
-import { q1 } from "@/server/db";
+import { q1, tolerateMissingTable } from "@/server/db";
 import { requireEmployeeAllowingPasswordChange } from "@/server/data/admin";
 import { agentView } from "@/server/services/agent-credit";
 import { can } from "@/server/services/employee-auth";
@@ -41,22 +41,35 @@ const panelState = cache(async (): Promise<{ nav: NavState; depositSum: number }
   if (!viewer) return null;
   await io();
   // Until the password is changed (or 2-step sign-in set up, when required) only the security page opens.
-  if (viewer.mustChangePassword || (await needsTotpSetup(viewer))) return { nav: { allowed: ["/security"], badges: { finance: 0, game: 0 } }, depositSum: 0 };
+  if (viewer.mustChangePassword || (await needsTotpSetup(viewer)))
+    return { nav: { allowed: ["/security"], badges: { deposits: 0, withdrawals: 0, game: 0 } }, depositSum: 0 };
   const allowed = allowedHrefs((p) => can(viewer, p), viewer.isOwner);
   const wantFinance = can(viewer, "finance.view");
   const wantGame = can(viewer, "games.manage");
   // The pussy888 badge: transfers still without an answer after 5 minutes (they need a look).
-  const counts =
+  const [counts, notices] = await Promise.all([
     wantFinance || wantGame
-      ? await q1<{ f: number; ds: number | null; g: number }>(
+      ? q1<{ d: number; ds: number | null; w: number; g: number }>(
           `SELECT
-             ${wantFinance ? "(SELECT COUNT(*) FROM deposits WHERE status = 'pending') + (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending')" : "0"} AS f,
+             ${wantFinance ? "(SELECT COUNT(*) FROM deposits WHERE status = 'pending')" : "0"} AS d,
              ${wantFinance ? "(SELECT SUM(amount) FROM deposits WHERE status = 'pending')" : "NULL"} AS ds,
+             ${wantFinance ? "(SELECT COUNT(*) FROM withdrawals WHERE status = 'pending')" : "0"} AS w,
              ${wantGame ? "(SELECT COUNT(*) FROM game_transfers WHERE status IN ('pending','unknown') AND updated_at < ?)" : "0"} AS g`,
           ...(wantGame ? [Date.now() - 5 * 60_000] : []),
         )
-      : undefined;
-  return { nav: { allowed, badges: { finance: Number(counts?.f ?? 0), game: Number(counts?.g ?? 0) } }, depositSum: Number(counts?.ds ?? 0) };
+      : undefined,
+    // Money in from LINE no deposit took waits on the deposits list too (none before its table exists).
+    wantFinance
+      ? tolerateMissingTable(
+          () => q1<{ n: number }>("SELECT COUNT(*) AS n FROM bank_notices WHERE status = 'review' AND deposit_id IS NULL AND kind = 'incoming'"),
+          null,
+        )
+      : null,
+  ]);
+  return {
+    nav: { allowed, badges: { deposits: Number(counts?.d ?? 0) + Number(notices?.n ?? 0), withdrawals: Number(counts?.w ?? 0), game: Number(counts?.g ?? 0) } },
+    depositSum: Number(counts?.ds ?? 0),
+  };
 });
 
 async function LiveNav() {
@@ -75,7 +88,7 @@ async function LiveMobileNav() {
 /** New deposits and withdrawals, and the agent's credit in the header, for staff who can see the finance pages. */
 async function LiveAlerts() {
   const state = await panelState();
-  if (!state?.nav.allowed.includes("/finance")) return null;
+  if (!state?.nav.allowed.includes("/deposits")) return null;
   const agent = await agentView(state.depositSum);
   return <StaffAlerts initial={agent} href={state.nav.allowed.includes("/games") ? "/games" : null} />;
 }

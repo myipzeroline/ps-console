@@ -11,7 +11,10 @@ export function DashboardPeriod({ basePath, range, lang, t }: { basePath: string
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PeriodFilter basePath={basePath} range={range} />
+        {/* May shrink below its chips' width: on a phone the presets scroll sideways instead of widening the page. */}
+        <div className="min-w-0 max-w-full">
+          <PeriodFilter basePath={basePath} range={range} />
+        </div>
         <LiveRefresh label={t.admin.dashboard.flow.live} />
       </div>
       <p className="text-sm text-ink-2">

@@ -1,0 +1,558 @@
+import "server-only";
+import { io } from "next/cache";
+import { maskAccount } from "@/domain/banks";
+import type { Identity } from "@/domain/blocklist";
+import {
+  allWhere,
+  DEPOSIT_VIEWS,
+  depositWhere,
+  MOVE_KINDS,
+  parseMoneyList,
+  WITHDRAWAL_VIEWS,
+  withdrawalWhere,
+  type MoveKind,
+  type Where,
+} from "@/domain/money-lists";
+import { canPayByHand, canRefund, leftToPay, payoutInFlight } from "@/domain/withdrawals";
+import { q, q1, tolerateMissingTable } from "@/server/db";
+import { activeGateways } from "@/server/payments/gateways";
+import { blockedAmong } from "@/server/services/blocklist";
+import { payoutAccounts } from "@/server/services/banks";
+import { can } from "@/server/services/employee-auth";
+import { payoutGateways } from "@/server/services/payouts";
+import { requireEmployee } from "@/server/session";
+import { contactView } from "./admin";
+import { gatewayLogoSrc } from "./payments";
+
+type Params = Record<string, string | string[] | undefined>;
+
+export const depositRef = (id: number) => `DP${String(id).padStart(6, "0")}`;
+export const withdrawalRef = (id: number) => `WD${String(id).padStart(6, "0")}`;
+
+/** One page of keys from a union of parts (each `SELECT 'k' AS k, id, at …`), newest first, and one more to know if there is an older page. */
+async function pageOf<K extends string>(parts: { k: K; sql: string; where: Where }[], per: number, page: number) {
+  if (parts.length === 0) return [];
+  return q<{ k: K; id: number; at: number }>(
+    `${parts.map((p) => `SELECT '${p.k}' AS k, ${p.sql} WHERE ${p.where.sql}`).join(" UNION ALL ")} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`,
+    ...parts.flatMap((p) => p.where.params),
+    per + 1,
+    (page - 1) * per,
+  );
+}
+
+const ids = <K extends string>(keys: { k: K; id: number }[], k: K) => keys.filter((x) => x.k === k).map((x) => Number(x.id));
+
+/* ---------- deposits ---------- */
+
+type DepositRow = {
+  id: number;
+  user_id: number;
+  amount: number;
+  bonus: number | null;
+  promotion_id: number | null;
+  status: "awaiting" | "pending" | "approved" | "rejected" | "expired";
+  method: string | null;
+  slip: string | null;
+  note: string | null;
+  created_at: number;
+  reviewed_at: number | null;
+  reviewed_by: number | null;
+  gateway_txn_id: string | null;
+  gateway_status: string | null;
+  g_name: string | null;
+  g_mode: string | null;
+  g_provider: string | null;
+  g_logo: string | null;
+  a_bank: string | null;
+  a_no: string | null;
+  a_name: string | null;
+  reviewer: string | null;
+  name: string;
+  phone: string | null;
+  u_bank: string | null;
+  u_account: string | null;
+  u_bank_name: string | null;
+  n_id: number | null;
+  n_amount: number | null;
+  n_at: number | null;
+  from_name: string | null;
+  from_account: string | null;
+  from_bank: string | null;
+};
+
+type NoticeRow = {
+  id: number;
+  amount: number | null;
+  status: string;
+  source: string;
+  received_at: number;
+  bank_at: number | null;
+  from_name: string | null;
+  from_account: string | null;
+  from_bank: string | null;
+  account_hint: string | null;
+  reason: string | null;
+  handled_note: string | null;
+  bank_account_id: number | null;
+  bank_code: string | null;
+  account_no: string | null;
+  account_name: string | null;
+  handler: string | null;
+};
+
+type Candidate = { id: number; user_id: number; amount: number; status: string; created_at: number; phone: string | null };
+
+/**
+ * The deposits list: deposits members made, each with the money that came in for it (from LINE, or the QR
+ * payment), and money in from LINE no deposit took, newest first. It opens on what waits to be checked while
+ * anything does. Staff check, credit, refuse and match from the list itself.
+ */
+export async function getDepositsPage(params: Params) {
+  const viewer = await requireEmployee("finance.view");
+  await io();
+  const now = Date.now();
+  const [waitingDeposits, waitingNotices] = await Promise.all([
+    q1<{ n: number }>("SELECT COUNT(*) AS n FROM deposits WHERE status = 'pending'"),
+    tolerateMissingTable(
+      () => q1<{ n: number }>("SELECT COUNT(*) AS n FROM bank_notices WHERE status = 'review' AND deposit_id IS NULL AND kind = 'incoming'"),
+      null,
+    ),
+  ]);
+  const toCheck = Number(waitingDeposits?.n ?? 0) + Number(waitingNotices?.n ?? 0);
+  const filter = parseMoneyList(params, DEPOSIT_VIEWS, toCheck > 0 ? "review" : "all", now);
+  const w = depositWhere(filter);
+  const keys = await pageOf(
+    [
+      ...(w.deposits
+        ? [
+            {
+              k: "d" as const,
+              sql: "d.id AS id, d.created_at AS at FROM deposits d JOIN users u ON u.id = d.user_id LEFT JOIN bank_notices n ON n.deposit_id = d.id",
+              where: w.deposits,
+            },
+          ]
+        : []),
+      ...(w.notices ? [{ k: "n" as const, sql: "n.id AS id, n.received_at AS at FROM bank_notices n", where: w.notices }] : []),
+    ],
+    filter.per,
+    filter.page,
+  );
+  const shown = keys.slice(0, filter.per);
+  const dIds = ids(shown, "d");
+  const nIds = ids(shown, "n");
+  const [deposits, notices] = await Promise.all([
+    dIds.length
+      ? q<DepositRow>(
+          `SELECT d.id, d.user_id, d.amount, d.bonus, d.promotion_id, d.status, d.method, d.slip, d.note, d.created_at, d.reviewed_at, d.reviewed_by,
+             d.gateway_txn_id, d.gateway_status, g.name AS g_name, g.mode AS g_mode, g.provider AS g_provider, g.logo AS g_logo,
+             a.bank_code AS a_bank, a.account_no AS a_no, a.account_name AS a_name, COALESCE(e.username, e.name) AS reviewer,
+             u.name, u.phone, u.bank_code AS u_bank, u.bank_account AS u_account, u.bank_name AS u_bank_name,
+             n.id AS n_id, n.amount AS n_amount, n.received_at AS n_at, n.from_name, n.from_account, n.from_bank
+           FROM deposits d JOIN users u ON u.id = d.user_id
+           LEFT JOIN bank_notices n ON n.deposit_id = d.id LEFT JOIN payment_gateways g ON g.id = d.gateway_id
+           LEFT JOIN bank_accounts a ON a.id = d.bank_account_id LEFT JOIN employees e ON e.id = d.reviewed_by
+           WHERE d.id IN (?)`,
+          dIds,
+        )
+      : Promise.resolve([]),
+    nIds.length
+      ? q<NoticeRow>(
+          `SELECT n.id, n.amount, n.status, n.source, n.received_at, n.bank_at, n.from_name, n.from_account, n.from_bank, n.account_hint, n.reason,
+             n.handled_note, n.bank_account_id, a.bank_code, a.account_no, a.account_name, COALESCE(e.username, e.name) AS handler
+           FROM bank_notices n LEFT JOIN bank_accounts a ON a.id = n.bank_account_id LEFT JOIN employees e ON e.id = n.handled_by
+           WHERE n.id IN (?)`,
+          nIds,
+        )
+      : Promise.resolve([]),
+  ]);
+
+  // Money in waiting for review: the deposits of its account near its time it could belong to (as the matching does).
+  const waiting = notices.filter((n) => n.status === "review" && n.amount !== null && n.bank_account_id !== null);
+  const lists = await Promise.all(
+    waiting.map((n) =>
+      q<Candidate>(
+        `SELECT d.id, d.user_id, d.amount, d.status, d.created_at, u.phone FROM deposits d JOIN users u ON u.id = d.user_id
+         WHERE d.bank_account_id = ? AND d.method = 'bank' AND d.notice_id IS NULL AND d.created_at BETWEEN ? AND ?
+         ORDER BY ABS(d.amount - ?), d.created_at DESC LIMIT 8`,
+        n.bank_account_id,
+        Number(n.received_at) - 2 * 24 * 3_600_000,
+        Number(n.received_at) + 3_600_000,
+        n.amount,
+      ),
+    ),
+  );
+  const suggested = waiting.length
+    ? new Map(
+        (
+          await q<{ id: number; s: number | null }>(
+            "SELECT id, suggested_deposit_id AS s FROM bank_notices WHERE id IN (?)",
+            waiting.map((n) => n.id),
+          )
+        ).map((r) => [Number(r.id), r.s === null ? null : Number(r.s)]),
+      )
+    : new Map<number, number | null>();
+  const candidates = new Map(waiting.map((n, i) => [Number(n.id), lists[i]]));
+
+  // Members on the blocklist get a warning beside their deposits (checked on their real details).
+  const people = new Map<number, Identity>(
+    deposits.map((d) => [Number(d.user_id), { phone: d.phone, bankCode: d.u_bank, bankAccount: d.u_account, name: d.name, bankName: d.u_bank_name }]),
+  );
+  const blocked = people.size ? await blockedAmong(people) : new Set<number>();
+
+  const view = contactView(viewer);
+  const byId = { d: new Map(deposits.map((d) => [Number(d.id), d])), n: new Map(notices.map((n) => [Number(n.id), n])) };
+  const toDeposit = (d: DepositRow) => {
+    const gateway = d.method === "gateway";
+    return {
+      kind: "deposit" as const,
+      id: Number(d.id),
+      ref: depositRef(Number(d.id)),
+      userId: Number(d.user_id),
+      member: d.name,
+      phone: view.phone(d.phone),
+      blocked: blocked.has(Number(d.user_id)),
+      status: d.status,
+      /** how the money came in: a QR payment, matched from the bank's LINE message, or checked by staff */
+      channel: gateway ? ("qr" as const) : d.n_id !== null ? ("line" as const) : ("bank" as const),
+      amount: Number(d.amount),
+      bonus: Number(d.bonus ?? 0),
+      promo: d.promotion_id !== null,
+      /** what came in, when the bank reported it */
+      received: d.n_amount === null ? null : Number(d.n_amount),
+      payer: d.from_name || d.from_account ? { name: d.from_name, account: d.from_account, bank: d.from_bank } : null,
+      // The member's own account, by its last digits (the full number is on their page, for staff who may see it).
+      memberBank: { code: d.u_bank, account: d.u_account ? `··${d.u_account.replace(/\D/g, "").slice(-4)}` : null, name: d.u_bank_name },
+      to: gateway
+        ? {
+            kind: "gateway" as const,
+            name: d.g_name ?? "-",
+            sandbox: d.g_mode === "sandbox",
+            logo: d.g_provider ? gatewayLogoSrc(d.g_provider, d.g_logo) : null,
+          }
+        : d.a_bank
+          ? { kind: "bank" as const, bankCode: d.a_bank, last4: (d.a_no ?? "").slice(-4), name: d.a_name ?? "" }
+          : null,
+      txn: d.gateway_txn_id,
+      gatewayStatus: d.gateway_status,
+      slip: d.slip,
+      note: d.note,
+      createdAt: Number(d.created_at),
+      creditedAt: d.status === "approved" ? Number(d.reviewed_at ?? d.n_at ?? d.created_at) : null,
+      receivedAt: d.n_at === null ? null : Number(d.n_at),
+      reviewer: d.reviewed_by === null ? null : d.reviewer,
+    };
+  };
+  const toNotice = (n: NoticeRow) => {
+    const pick = suggested.get(Number(n.id)) ?? null;
+    return {
+      kind: "notice" as const,
+      id: Number(n.id),
+      status: n.status,
+      amount: n.amount === null ? null : Number(n.amount),
+      payer: n.from_name || n.from_account ? { name: n.from_name, account: n.from_account, bank: n.from_bank } : null,
+      to: n.bank_code
+        ? { kind: "bank" as const, bankCode: n.bank_code, last4: (n.account_no ?? n.account_hint ?? "").slice(-4), name: n.account_name ?? "" }
+        : null,
+      source: n.source,
+      receivedAt: Number(n.received_at),
+      bankAt: n.bank_at === null ? null : Number(n.bank_at),
+      reason: n.reason,
+      handledNote: n.handled_note,
+      handler: n.handler,
+      candidates: (candidates.get(Number(n.id)) ?? []).map((c) => ({
+        id: Number(c.id),
+        amount: Number(c.amount),
+        status: c.status,
+        createdAt: Number(c.created_at),
+        phone: view.phone(c.phone) ?? "",
+        suggested: Number(c.id) === pick,
+      })),
+    };
+  };
+  const rows: (ReturnType<typeof toDeposit> | ReturnType<typeof toNotice>)[] = [];
+  for (const k of shown) {
+    const d = k.k === "d" ? byId.d.get(Number(k.id)) : undefined;
+    const n = k.k === "n" ? byId.n.get(Number(k.id)) : undefined;
+    if (d) rows.push(toDeposit(d));
+    else if (n) rows.push(toNotice(n));
+  }
+  return {
+    serverNow: now,
+    filter,
+    toCheck,
+    older: keys.length > filter.per,
+    rows,
+    can: { deposit: can(viewer, "finance.deposit"), members: can(viewer, "members.view") },
+  };
+}
+
+export type DepositsPage = Awaited<ReturnType<typeof getDepositsPage>>;
+export type DepositListRow = DepositsPage["rows"][number];
+
+/* ---------- withdrawals ---------- */
+
+type WithdrawalRow = {
+  id: number;
+  user_id: number;
+  amount: number;
+  status: "pending" | "approved" | "rejected";
+  bank_code: string;
+  bank_account: string;
+  bank_name: string;
+  note: string | null;
+  created_at: number;
+  reviewed_at: number | null;
+  reviewed_by: number | null;
+  payout_method: "manual" | "gateway" | null;
+  payout_status: string | null;
+  payout_ref: string | null;
+  payout_txn_id: string | null;
+  payout_at: number | null;
+  payout_paid: number | null;
+  payout_fee: number | null;
+  slip: string | null;
+  transfer_ref: string | null;
+  g_name: string | null;
+  g_mode: string | null;
+  f_bank: string | null;
+  f_no: string | null;
+  reviewer: string | null;
+  name: string;
+  phone: string | null;
+  u_bank: string | null;
+  u_account: string | null;
+  u_bank_name: string | null;
+};
+
+/**
+ * The withdrawals list, newest first; it opens on what waits to be paid while anything does. Staff pay (by a
+ * payment gateway or by hand) and refuse from the list itself; only staff who pay see full account numbers.
+ */
+export async function getWithdrawalsPage(params: Params) {
+  const viewer = await requireEmployee("finance.view");
+  await io();
+  const now = Date.now();
+  const waiting = await q1<{ n: number }>("SELECT COUNT(*) AS n FROM withdrawals WHERE status = 'pending'");
+  const toPay = Number(waiting?.n ?? 0);
+  const filter = parseMoneyList(params, WITHDRAWAL_VIEWS, toPay > 0 ? "pending" : "all", now);
+  const keys = await pageOf(
+    [{ k: "w" as const, sql: "w.id AS id, w.created_at AS at FROM withdrawals w JOIN users u ON u.id = w.user_id", where: withdrawalWhere(filter) }],
+    filter.per,
+    filter.page,
+  );
+  const shown = keys.slice(0, filter.per);
+  const wIds = ids(shown, "w");
+  const payer = can(viewer, "finance.withdraw");
+  const [rows, gateways, payFrom] = await Promise.all([
+    wIds.length
+      ? q<WithdrawalRow>(
+          `SELECT w.id, w.user_id, w.amount, w.status, w.bank_code, w.bank_account, w.bank_name, w.note, w.created_at, w.reviewed_at, w.reviewed_by,
+             w.payout_method, w.payout_status, w.payout_ref, w.payout_txn_id, w.payout_at, w.payout_paid, w.payout_fee, w.slip, w.transfer_ref,
+             g.name AS g_name, g.mode AS g_mode, f.bank_code AS f_bank, f.account_no AS f_no, COALESCE(e.username, e.name) AS reviewer,
+             u.name, u.phone, u.bank_code AS u_bank, u.bank_account AS u_account, u.bank_name AS u_bank_name
+           FROM withdrawals w JOIN users u ON u.id = w.user_id
+           LEFT JOIN payment_gateways g ON g.id = w.payout_gateway_id LEFT JOIN bank_accounts f ON f.id = w.paid_from_id
+           LEFT JOIN employees e ON e.id = w.reviewed_by
+           WHERE w.id IN (?)`,
+          wIds,
+        )
+      : Promise.resolve([]),
+    // Gateways that can pay (each waiting row keeps the ones that serve its member, bank and amount).
+    payer ? tolerateMissingTable(() => activeGateways(), []) : Promise.resolve([]),
+    payer ? payoutAccounts() : Promise.resolve([]),
+  ]);
+  const people = new Map<number, Identity>(
+    rows.map((w) => [Number(w.user_id), { phone: w.phone, bankCode: w.u_bank, bankAccount: w.u_account, name: w.name, bankName: w.u_bank_name }]),
+  );
+  const blocked = people.size ? await blockedAmong(people) : new Set<number>();
+  const view = contactView(viewer);
+  const byId = new Map(rows.map((w) => [Number(w.id), w]));
+  return {
+    serverNow: now,
+    filter,
+    toPay,
+    older: keys.length > filter.per,
+    can: { withdraw: payer, members: can(viewer, "members.view") },
+    /** website accounts a withdrawal can be paid from (only for staff who pay) */
+    payFrom: payFrom.map((a) => ({ id: a.id, bankCode: a.bankCode, last4: a.accountNo.slice(-4), accountName: a.accountName })),
+    rows: shown.flatMap((k) => {
+      const w = byId.get(Number(k.id));
+      if (!w) return [];
+      const track = {
+        status: w.status,
+        amount: Number(w.amount),
+        payout_method: w.payout_method,
+        payout_status: w.payout_status,
+        payout_at: w.payout_at === null ? null : Number(w.payout_at),
+        payout_paid: w.payout_paid === null ? null : Number(w.payout_paid),
+      };
+      const hand = canPayByHand(track, now);
+      return [
+        {
+          id: Number(w.id),
+          ref: withdrawalRef(Number(w.id)),
+          userId: Number(w.user_id),
+          member: w.name,
+          phone: view.phone(w.phone),
+          blocked: blocked.has(Number(w.user_id)),
+          status: w.status,
+          amount: Number(w.amount),
+          to: { bankCode: w.bank_code, account: payer ? w.bank_account : maskAccount(w.bank_account), name: w.bank_name },
+          method: w.payout_method,
+          gateway:
+            w.payout_method === "gateway"
+              ? { name: w.g_name ?? "-", sandbox: w.g_mode === "sandbox", status: w.payout_status, txn: w.payout_txn_id ?? w.payout_ref }
+              : null,
+          paidFrom: w.f_bank ? { bankCode: w.f_bank, last4: (w.f_no ?? "").slice(-4) } : null,
+          paid: w.payout_paid === null ? null : Number(w.payout_paid),
+          fee: w.payout_fee === null ? null : Number(w.payout_fee),
+          transferRef: w.transfer_ref,
+          slip: w.slip,
+          note: w.note,
+          createdAt: Number(w.created_at),
+          doneAt: w.status === "pending" ? null : Number(w.payout_at ?? w.reviewed_at ?? w.created_at),
+          reviewer: w.reviewer,
+          /** paid by hand after the gateway also paid: someone must get the money back */
+          paidTwice: w.payout_method === "manual" && w.payout_status === "success",
+          payout:
+            w.status === "pending"
+              ? {
+                  status: track.payout_status,
+                  paid: track.payout_paid,
+                  inFlight: payoutInFlight(track, now),
+                  canHand: hand,
+                  canRefund: canRefund(track, now),
+                  owed: leftToPay(track),
+                  gateways:
+                    payer && hand && track.payout_status !== "partial_success"
+                      ? payoutGateways(gateways, { phone: w.phone, bank_code: w.bank_code, amount: Number(w.amount) }).map((g) => ({
+                          id: g.id,
+                          name: g.name,
+                          sandbox: g.mode === "sandbox",
+                          logo: gatewayLogoSrc(g.provider, g.logo),
+                        }))
+                      : [],
+                }
+              : null,
+        },
+      ];
+    }),
+  };
+}
+
+export type WithdrawalsPage = Awaited<ReturnType<typeof getWithdrawalsPage>>;
+
+/* ---------- every money movement ---------- */
+
+type MoveRow = {
+  id: number;
+  at: number;
+  user_id: number | null;
+  name: string | null;
+  phone: string | null;
+  kind: string;
+  wallet: string | null;
+  amount: number;
+  after: number | null;
+  ref: string | null;
+  note: string | null;
+  status: string | null;
+  staff: string | null;
+  bank_code: string | null;
+  account_no: string | null;
+};
+
+const MOVE_PARTS: Record<Exclude<MoveKind, "all">, { keys: string; rows: string }> = {
+  wallet: {
+    keys: "t.id AS id, t.created_at AS at FROM transactions t JOIN users u ON u.id = t.user_id",
+    rows: `SELECT t.id, t.created_at AS at, t.user_id, u.name, u.phone, t.type AS kind, t.wallet, t.amount, t.balance_after AS after, t.ref, t.note, NULL AS status,
+             COALESCE(s.username, s.name) AS staff, NULL AS bank_code, NULL AS account_no
+           FROM transactions t JOIN users u ON u.id = t.user_id LEFT JOIN employees s ON s.id = t.actor_id WHERE t.id IN (?)`,
+  },
+  game: {
+    keys: "g.id AS id, g.created_at AS at FROM game_transfers g JOIN users u ON u.id = g.user_id",
+    rows: `SELECT g.id, g.created_at AS at, g.user_id, u.name, u.phone, g.reason AS kind, NULL AS wallet, g.amount, g.game_balance AS after,
+             COALESCE(g.ref, g.order_id) AS ref, g.message AS note, g.status, COALESCE(s.username, s.name) AS staff, NULL AS bank_code, NULL AS account_no
+           FROM game_transfers g JOIN users u ON u.id = g.user_id LEFT JOIN employees s ON s.id = g.actor_id WHERE g.id IN (?)`,
+  },
+  bank: {
+    keys: "m.id AS id, m.created_at AS at FROM bank_account_moves m JOIN bank_accounts a ON a.id = m.account_id",
+    rows: `SELECT m.id, m.created_at AS at, NULL AS user_id, a.account_name AS name, NULL AS phone, m.kind, NULL AS wallet, m.amount, m.balance_after AS after,
+             m.ref, m.note, NULL AS status, COALESCE(s.username, s.name) AS staff, a.bank_code, a.account_no
+           FROM bank_account_moves m JOIN bank_accounts a ON a.id = m.account_id LEFT JOIN employees s ON s.id = m.actor_id WHERE m.id IN (?)`,
+  },
+  points: {
+    keys: "p.id AS id, p.created_at AS at FROM point_moves p JOIN users u ON u.id = p.user_id",
+    rows: `SELECT p.id, p.created_at AS at, p.user_id, u.name, u.phone, p.kind, NULL AS wallet, p.amount, p.balance_after AS after, p.ref, p.note, NULL AS status,
+             COALESCE(s.username, s.name) AS staff, NULL AS bank_code, NULL AS account_no
+           FROM point_moves p JOIN users u ON u.id = p.user_id LEFT JOIN employees s ON s.id = p.actor_id WHERE p.id IN (?)`,
+  },
+};
+
+const PART_KEYS = MOVE_KINDS.filter((k): k is Exclude<MoveKind, "all"> => k !== "all");
+
+/**
+ * Every money movement in the system over a period, newest first, for checking: members' wallets, pussy888
+ * credit transfers, the website's bank accounts and points, searchable and paged. `limit` (the CSV) reads up
+ * to that many rows from the first page instead.
+ */
+export async function getAllMoves(params: Params, limit?: number) {
+  const viewer = await requireEmployee("reports.view");
+  await io();
+  const now = Date.now();
+  const filter = parseMoneyList(params, MOVE_KINDS, "all", now);
+  const w = allWhere(filter);
+  // A table the old system never had (points before they existed) reads as empty.
+  const present = await Promise.all(
+    PART_KEYS.map((k) =>
+      tolerateMissingTable(
+        async () => (
+          await q(
+            `SELECT 1 FROM ${k === "wallet" ? "transactions" : k === "game" ? "game_transfers" : k === "bank" ? "bank_account_moves" : "point_moves"} LIMIT 0`,
+          ),
+          true
+        ),
+        false,
+      ),
+    ),
+  );
+  const parts = PART_KEYS.flatMap((k, i) => (w[k] && present[i] ? [{ k, sql: MOVE_PARTS[k].keys, where: w[k] }] : []));
+  const per = limit ?? filter.per;
+  const keys = await pageOf(parts, per, limit ? 1 : filter.page);
+  const shown = keys.slice(0, per);
+  const fetched = await Promise.all(PART_KEYS.map((k) => (ids(shown, k).length ? q<MoveRow>(MOVE_PARTS[k].rows, ids(shown, k)) : Promise.resolve([]))));
+  const byKey = new Map(PART_KEYS.flatMap((k, i) => fetched[i].map((r) => [`${k}:${Number(r.id)}`, r] as const)));
+  const view = contactView(viewer);
+  return {
+    serverNow: now,
+    filter,
+    older: keys.length > per,
+    members: can(viewer, "members.view"),
+    canExport: can(viewer, "reports.export"),
+    rows: shown.flatMap((k) => {
+      const r = byKey.get(`${k.k}:${Number(k.id)}`);
+      if (!r) return [];
+      return [
+        {
+          key: `${k.k}:${Number(r.id)}`,
+          source: k.k,
+          at: Number(r.at),
+          userId: r.user_id === null ? null : Number(r.user_id),
+          name: r.name ?? "",
+          phone: view.phone(r.phone),
+          kind: r.kind,
+          wallet: r.wallet,
+          amount: Number(r.amount),
+          after: r.after === null ? null : Number(r.after),
+          ref: r.ref,
+          note: r.note,
+          status: r.status,
+          staff: r.staff,
+          account: r.bank_code ? { bankCode: r.bank_code, last4: (r.account_no ?? "").slice(-4) } : null,
+        },
+      ];
+    }),
+  };
+}
+
+export type AllMoves = Awaited<ReturnType<typeof getAllMoves>>;

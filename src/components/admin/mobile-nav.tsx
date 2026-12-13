@@ -20,7 +20,7 @@ export function MobileNav({ pathname, state, brand }: { pathname: string | null;
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn !== null && openOn === pathname;
   const close = () => setOpenOn(null);
-  const waiting = state ? state.badges.finance + state.badges.game : 0;
+  const waiting = state ? state.badges.deposits + state.badges.withdrawals + state.badges.game : 0;
 
   useEffect(() => {
     const dialog = ref.current;

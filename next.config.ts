@@ -60,8 +60,13 @@ const nextConfig: NextConfig = {
       { source: "/bills", destination: "/lookup", permanent: false },
       // Each report is in the side menu now; the old list of reports opens the first one.
       { source: "/reports", destination: "/reports/daily", permanent: false },
-      // The dashboards are / (bank accounts) and /dashboard/gateway; /dashboard alone opens the first.
+      // The dashboards are / (the overview) and /dashboard/*; /dashboard alone opens the overview.
       { source: "/dashboard", destination: "/", permanent: false },
+      // Deposits and withdrawals have a list each now; money in from LINE is on the deposits list.
+      { source: "/finance", destination: "/deposits", permanent: false },
+      { source: "/:lang(th|en|lo|km|my)/finance", destination: "/:lang/deposits", permanent: false },
+      { source: "/bank-notices", destination: "/deposits?view=unmatched", permanent: false },
+      { source: "/:lang(th|en|lo|km|my)/bank-notices", destination: "/:lang/deposits?view=unmatched", permanent: false },
     ];
   },
   async headers() {

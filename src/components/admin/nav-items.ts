@@ -1,26 +1,42 @@
 /** Back-office menu data. Plain module so the server can read it to filter by permission. */
-import { Banknote, BarChart3, Gamepad2, Gift, Landmark, LayoutDashboard, MessageSquareText, Settings, UserCog, Users, type LucideIcon } from "lucide-react";
+import {
+  Banknote,
+  BarChart3,
+  BookOpen,
+  Gamepad2,
+  Gift,
+  Landmark,
+  LayoutDashboard,
+  MessageSquareText,
+  Settings,
+  UserCog,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import type { Permission } from "@/domain/permissions";
 import { REPORT_EXTRA, REPORTS, type ReportId } from "@/domain/reports";
 
 type ItemKey =
+  | "dashboardOverview"
   | "dashboardBank"
   | "dashboardGateway"
+  | "dashboardActivities"
+  | "dashboardTournament"
   | "reports"
+  | "allTransactions"
   | "line"
   | "chats"
   | "games"
   | "lobby"
   | "members"
   | "blocklist"
-  | "finance"
+  | "deposits"
+  | "withdrawals"
   | "transactions"
-  | "lookup"
   | "referrals"
   | "banks"
   | "bankList"
   | "payments"
-  | "bankNotices"
   | "telegram"
   | "promotions"
   | "activities"
@@ -31,8 +47,9 @@ type ItemKey =
   | "branding"
   | "settings"
   | "staff"
-  | "audit";
-export type SectionKey = "dashboard" | "money" | "members" | "chats" | "reports" | "games" | "marketing" | "banking" | "system" | "team";
+  | "audit"
+  | "manual";
+export type SectionKey = "dashboard" | "money" | "members" | "chats" | "reports" | "games" | "marketing" | "banking" | "system" | "team" | "manual";
 /**
  * `also`: other permissions that each open the item on their own; `plus`: permissions it needs on top of
  * `need`. `report`: a report page, labelled with the report's title (admin.reports.list).
@@ -44,12 +61,13 @@ export type Item = {
   also?: Permission[];
   plus?: Permission[];
   ownerOnly?: boolean;
-  badge?: "finance" | "game";
+  badge?: "deposits" | "withdrawals" | "game";
   report?: ReportId;
 };
 /** A main menu: its icon, and the pages under it (just one: the main menu is that page's link). */
 export type Section = { key: SectionKey; icon: LucideIcon; items: Item[] };
-export type Badges = { finance: number; game: number };
+/** What waits: deposits to check (with money in from LINE to review), withdrawals to pay, pussy888 transfers to look at. */
+export type Badges = { deposits: number; withdrawals: number; game: number };
 
 /**
  * The back-office menu, the pages staff use most first. Labels come from the admin dictionary
@@ -61,20 +79,25 @@ export const NAV: Section[] = [
     key: "dashboard",
     icon: LayoutDashboard,
     items: [
-      // Bank accounts: the money overview (every channel), the home page
-      { href: "/", key: "dashboardBank", need: "dashboard.view" },
+      // The overview: everything important on one page, the home page (where signing in lands)
+      { href: "/", key: "dashboardOverview", need: "dashboard.view" },
+      // Bank accounts: money in and out on every channel, in full
+      { href: "/dashboard/bank", key: "dashboardBank", need: "dashboard.view" },
       // Payment Gateway: QR payins and gateway payouts, for staff who saw that section on the dashboard
       { href: "/dashboard/gateway", key: "dashboardGateway", need: "finance.view", also: ["reports.view"], plus: ["dashboard.view"] },
+      // Point activities and the tournament: what members did, with charts (their settings stay under promotions)
+      { href: "/dashboard/activities", key: "dashboardActivities", need: "promotions.manage", also: ["reports.view"], plus: ["dashboard.view"] },
+      { href: "/dashboard/tournament", key: "dashboardTournament", need: "promotions.manage", also: ["reports.view"], plus: ["dashboard.view"] },
     ],
   },
   {
     key: "money",
     icon: Banknote,
     items: [
-      { href: "/finance", key: "finance", need: "finance.view", badge: "finance" },
-      { href: "/bank-notices", key: "bankNotices", need: "finance.view" },
+      // Deposits with the money that came in for them (QR, LINE notices) and money in no deposit took
+      { href: "/deposits", key: "deposits", need: "finance.view", badge: "deposits" },
+      { href: "/withdrawals", key: "withdrawals", need: "finance.view", badge: "withdrawals" },
       { href: "/transactions", key: "transactions", need: "finance.view" },
-      { href: "/lookup", key: "lookup", need: "finance.view" },
     ],
   },
   {
@@ -90,10 +113,14 @@ export const NAV: Section[] = [
   {
     key: "reports",
     icon: BarChart3,
-    items: REPORTS.map((id): Item => {
-      const extra = REPORT_EXTRA[id];
-      return { href: `/reports/${id}`, key: "reports", report: id, need: "reports.view", ...(extra ? { plus: [extra] } : {}) };
-    }),
+    items: [
+      // Every money movement in the system, searchable, for checking
+      { href: "/reports/all", key: "allTransactions", need: "reports.view" },
+      ...REPORTS.map((id): Item => {
+        const extra = REPORT_EXTRA[id];
+        return { href: `/reports/${id}`, key: "reports", report: id, need: "reports.view", ...(extra ? { plus: [extra] } : {}) };
+      }),
+    ],
   },
   {
     key: "games",
@@ -142,6 +169,8 @@ export const NAV: Section[] = [
       { href: "/audit", key: "audit", need: "audit.view" },
     ],
   },
+  // How to use the back office: for every staff member, last
+  { key: "manual", icon: BookOpen, items: [{ href: "/manual", key: "manual", need: null }] },
 ];
 
 export const NAV_ITEMS: Item[] = NAV.flatMap((s) => s.items);
@@ -151,6 +180,11 @@ export function allowedHrefs(has: (p: Permission) => boolean, isOwner: boolean):
   return NAV_ITEMS.filter(
     (i) => (!i.ownerOnly || isOwner) && (i.need === null || has(i.need) || (i.also?.some(has) ?? false)) && (i.plus?.every(has) ?? true),
   ).map((i) => i.href);
+}
+
+/** Where signing in lands: the overview, or the first menu page a staff member may open when they can't see it (the guide is open to all). */
+export function landingPage(allowed: readonly string[]): string {
+  return allowed.includes("/") ? "/" : (allowed[0] ?? "/manual");
 }
 
 /** The main menus with the pages a staff member may open (`allowed` hrefs); empty ones left out. */

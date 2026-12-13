@@ -3,22 +3,17 @@ import { io } from "next/cache";
 import { maskPhone } from "@/domain/banks";
 import { previousRange, resolveRange, type DateRange } from "@/domain/periods";
 import { BKK_OFFSET_MS } from "@/core/rules/time";
-import { q, q1 } from "@/server/db";
+import { q } from "@/server/db";
 import { can } from "@/server/services/employee-auth";
 import type { Locale } from "@/i18n/config";
 import { formatDayMonth } from "@/i18n/format";
 import { getI18n } from "@/i18n/rsc";
-import { seriesOf, sumGame, sumMoney, sumTx, AFFILIATE_TYPES, CASHBACK_TYPES } from "@/server/stats/derive";
+import { seriesOf, sumTx, AFFILIATE_TYPES, CASHBACK_TYPES } from "@/server/stats/derive";
 import { rangeStats, type RangeStats } from "@/server/stats/store";
+import { change, gameTotals, jobsStalled, liabilities, moneyTotals, queues } from "@/server/stats/summary";
 import { depositChannels, lineMatches, moneyFlow, noticesToReview, withdrawalOutcomes } from "@/server/stats/flow";
 import { gatewayOverview } from "@/server/data/payments";
 import { requireEmployee } from "@/server/session";
-
-/** Play over the range from pussy888's daily reports (see server/stats). */
-async function gameTotals(s: RangeStats) {
-  const g = sumGame(s.days);
-  return { turnover: g.bets, ggr: g.houseWin, players: await s.players() };
-}
 
 function rewardCosts(s: RangeStats) {
   const d = s.days;
@@ -30,11 +25,6 @@ function rewardCosts(s: RangeStats) {
     affiliate: sumTx(d, AFFILIATE_TYPES),
     adjust: sumTx(d, ["adjust"]),
   };
-}
-
-function moneyTotals(s: RangeStats) {
-  const m = sumMoney(s.days);
-  return { deposits: m.deposits, withdrawals: m.withdrawals, newMembers: m.members, firstDeposits: m.ftd.n };
 }
 
 /** Values per hour (one day) or per day, with every empty bucket present as zero. */
@@ -50,43 +40,6 @@ async function topPlayers(s: RangeStats) {
   const people = new Map(rows.map((r) => [r.id, r]));
   return top.map((p) => ({ id: p.u, name: people.get(p.u)?.name ?? "-", phone: maskPhone(people.get(p.u)?.phone ?? null), bets: p.bets, houseWin: p.houseWin }));
 }
-
-async function queues() {
-  const r = await q1<{ dn: number; ds: number | null; wn: number; ws: number | null; open: number }>(
-    `SELECT
-       (SELECT COUNT(*) FROM deposits WHERE status = 'pending') AS dn,
-       (SELECT SUM(amount) FROM deposits WHERE status = 'pending') AS ds,
-       (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending') AS wn,
-       (SELECT SUM(amount) FROM withdrawals WHERE status = 'pending') AS ws,
-       (SELECT COUNT(*) FROM game_transfers WHERE status IN ('pending','unknown') AND updated_at < ?) AS open`,
-    Date.now() - 5 * 60_000,
-  );
-  return {
-    deposits: { n: r?.dn ?? 0, sum: r?.ds ?? 0 },
-    withdrawals: { n: r?.wn ?? 0, sum: r?.ws ?? 0 },
-    /** pussy888 transfers still without an answer after 5 minutes */
-    openTransfers: Number(r?.open ?? 0),
-  };
-}
-
-/** Money members hold in the website's wallets (their game credit is held by pussy888). */
-async function liabilities() {
-  const r = await q1<{ b: number | null; c: number | null; a: number | null; n: number }>(
-    "SELECT SUM(balance) AS b, SUM(cashback_balance) AS c, SUM(affiliate_balance) AS a, COUNT(*) AS n FROM users WHERE role = 'member' AND is_simulated = 0",
-  );
-  return { balance: r?.b ?? 0, cashback: r?.c ?? 0, affiliate: r?.a ?? 0, members: r?.n ?? 0 };
-}
-
-/**
- * Whether the automatic jobs (crediting paid QR deposits, matching bank notices, pushing credit into
- * games) have run in the last 5 minutes. Only a problem is shown, never the machinery.
- */
-async function jobsStalled(now: number): Promise<boolean> {
-  const r = await q1<{ updated_at: number }>("SELECT updated_at FROM system_status WHERE name = 'scheduler'");
-  return !r || now - Number(r.updated_at) > 5 * 60_000;
-}
-
-const change = (now: number, before: number) => (before === 0 ? (now === 0 ? 0 : null) : (now - before) / Math.abs(before));
 
 export async function getDashboard(input: { period?: string; from?: string; to?: string }) {
   const viewer = await requireEmployee("dashboard.view");

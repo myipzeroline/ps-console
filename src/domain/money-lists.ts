@@ -1,0 +1,246 @@
+/**
+ * The deposits and withdrawals lists and the all-transactions report: what to show (a view, a period, a
+ * search, a page size, a page) read from the address, turned into SQL, and written back into links.
+ */
+import { resolveRange, type DateRange } from "@/domain/periods";
+
+type Params = Record<string, string | string[] | undefined>;
+export type Where = { sql: string; params: (string | number)[] };
+
+export const PER_PAGE = [25, 50, 100] as const;
+const DEFAULT_PER = 50;
+
+/** Deposits: waiting to be checked (deposits and money in to review), all, open, credited, money in without a deposit, refused or expired. */
+export const DEPOSIT_VIEWS = ["review", "all", "awaiting", "credited", "unmatched", "closed"] as const;
+export type DepositView = (typeof DEPOSIT_VIEWS)[number];
+/** Withdrawals: waiting to be paid, all, paid, refused. */
+export const WITHDRAWAL_VIEWS = ["pending", "all", "paid", "rejected"] as const;
+export type WithdrawalView = (typeof WITHDRAWAL_VIEWS)[number];
+/** Every money movement, or one kind: members' wallets, pussy888 transfers, the website's bank accounts, points. */
+export const MOVE_KINDS = ["all", "wallet", "game", "bank", "points"] as const;
+export type MoveKind = (typeof MOVE_KINDS)[number];
+
+export interface MoneyList<V extends string> {
+  view: V;
+  range: DateRange;
+  search: string;
+  per: number;
+  page: number;
+}
+
+const text = (params: Params, key: string) => {
+  const v = params[key];
+  const s = Array.isArray(v) ? v[0] : v;
+  return typeof s === "string" ? s.trim() : "";
+};
+
+/** The list in the address; an unknown view is `fallback`, the period 7 days unless one was chosen. */
+export function parseMoneyList<V extends string>(params: Params, views: readonly V[], fallback: V, now: number): MoneyList<V> {
+  const asked = text(params, "view");
+  const period = text(params, "period");
+  const from = text(params, "from");
+  const to = text(params, "to");
+  const custom = from || to ? resolveRange({ from, to }, now) : null;
+  const per = Number(text(params, "per"));
+  const page = text(params, "page");
+  return {
+    view: (views as readonly string[]).includes(asked) ? (asked as V) : fallback,
+    range: custom ?? resolveRange({ period: period || "7d" }, now)!,
+    search: text(params, "q").slice(0, 60),
+    per: (PER_PAGE as readonly number[]).includes(per) ? per : DEFAULT_PER,
+    page: /^[1-9]\d{0,5}$/.test(page) ? Number(page) : 1,
+  };
+}
+
+/** The address of the list with some of it changed; a change of view, period, search or size starts at page 1. */
+export function listQuery<V extends string>(f: MoneyList<V>, change: Partial<Pick<MoneyList<V>, "view" | "search" | "per" | "page">>): string {
+  const p = new URLSearchParams();
+  p.set("view", change.view ?? f.view);
+  if (f.range.period === "custom") {
+    p.set("from", f.range.from);
+    p.set("to", f.range.to);
+  } else p.set("period", f.range.period);
+  const search = change.search ?? f.search;
+  if (search) p.set("q", search);
+  const per = change.per ?? f.per;
+  if (per !== DEFAULT_PER) p.set("per", String(per));
+  const page = change.page ?? (change.view !== undefined || change.search !== undefined || change.per !== undefined ? 1 : f.page);
+  if (page > 1) p.set("page", String(page));
+  return `?${p}`;
+}
+
+/** The period and search fields kept by the period chips and the search form (each starts again at page 1). */
+export function keepParams<V extends string>(f: MoneyList<V>, without: "period" | "search"): Record<string, string | undefined> {
+  return {
+    view: f.view,
+    q: without === "search" ? undefined : f.search || undefined,
+    per: f.per !== DEFAULT_PER ? String(f.per) : undefined,
+    ...(without === "period" ? {} : f.range.period === "custom" ? { from: f.range.from, to: f.range.to } : { period: f.range.period }),
+  };
+}
+
+/* ---------- the search box ---------- */
+
+export type MoneySearch = {
+  /** for partial matches on names, phones, accounts and references ("" when the box held a list number) */
+  text: string;
+  /** a deposit or withdrawal number (DP000123, or digits that could be one) */
+  id: number | null;
+  /** an amount in satang, when the box held one */
+  amount: number | null;
+};
+
+const MONEY = /^฿?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/;
+
+/** What staff typed: a list number (DP/WD…), an amount, or text; null when empty. */
+export function parseMoneySearch(raw: string, prefix: "DP" | "WD"): MoneySearch | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const numbered = new RegExp(`^${prefix}0*(\\d{1,9})$`, "i").exec(s);
+  if (numbered) return { text: "", id: Number(numbered[1]), amount: null };
+  const money = MONEY.exec(s);
+  // A phone number is not an amount (nor a list number).
+  const phone = /^0\d{8,9}$/.test(s);
+  const amount =
+    money && !phone && money[1].replace(/,/g, "").length <= 9 ? Number(money[1].replace(/,/g, "")) * 100 + Number((money[2] ?? "").padEnd(2, "0")) : null;
+  const id = /^\d{1,9}$/.test(s) && !phone ? Number(s) : null;
+  return { text: s, id, amount };
+}
+
+/** `%` and `_` typed by staff are themselves. */
+const like = (v: string) => `%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/** `(a = ? OR b LIKE ? …)` over the given columns, for the parts of the search that apply. */
+function anyOf(s: MoneySearch, cols: { id?: string; amount?: string[]; text?: string[] }): Where | null {
+  const parts: string[] = [];
+  const params: (string | number)[] = [];
+  if (s.id !== null && cols.id) {
+    parts.push(`${cols.id} = ?`);
+    params.push(s.id);
+  }
+  if (s.amount !== null && cols.amount) {
+    for (const c of cols.amount) {
+      parts.push(`${c} = ?`);
+      params.push(s.amount);
+    }
+  }
+  if (s.text && cols.text) {
+    for (const c of cols.text) {
+      parts.push(`${c} LIKE ?`);
+      params.push(like(s.text));
+    }
+  }
+  return parts.length ? { sql: `(${parts.join(" OR ")})`, params } : null;
+}
+
+const join = (parts: (Where | string | null)[]): Where => {
+  const kept = parts.filter((p): p is Where | string => p !== null);
+  return { sql: kept.map((p) => (typeof p === "string" ? p : p.sql)).join(" AND "), params: kept.flatMap((p) => (typeof p === "string" ? [] : p.params)) };
+};
+
+const inRange = (col: string, r: DateRange): Where => ({ sql: `${col} >= ? AND ${col} < ?`, params: [r.startMs, r.endMs] });
+
+/* ---------- deposits ---------- */
+
+const DEPOSIT_STATUS: Record<DepositView, string | null> = {
+  review: "d.status = 'pending'",
+  all: "",
+  awaiting: "d.status = 'awaiting'",
+  credited: "d.status = 'approved'",
+  unmatched: null,
+  closed: "d.status IN ('rejected','expired')",
+};
+const NOTICE_STATUS: Record<DepositView, string | null> = {
+  review: "n.status = 'review'",
+  all: "",
+  awaiting: null,
+  credited: null,
+  unmatched: "n.status IN ('review','ignored')",
+  closed: "n.status = 'ignored'",
+};
+
+/**
+ * The deposits list's two parts: deposits `d` (with members `u` and the money in matched to each, `n`), and
+ * money in from LINE `n` that no deposit took. null: that part has nothing for this view or search. The
+ * waiting views ignore the period (nothing waiting may hide), and so does a deposit number.
+ */
+export function depositWhere(f: MoneyList<DepositView>): { deposits: Where | null; notices: Where | null } {
+  const s = parseMoneySearch(f.search, "DP");
+  const exact = s !== null && s.id !== null && s.text === "";
+  const period = f.view !== "review" && !exact;
+  const dStatus = DEPOSIT_STATUS[f.view];
+  const nStatus = NOTICE_STATUS[f.view];
+  const dSearch =
+    s && anyOf(s, { id: "d.id", amount: ["d.amount"], text: ["u.name", "u.phone", "d.gateway_txn_id", "d.gateway_ref", "n.from_name", "n.from_account"] });
+  const nSearch = s && anyOf({ ...s, id: null }, { amount: ["n.amount"], text: ["n.from_name", "n.from_account", "n.account_hint"] });
+  return {
+    deposits: dStatus === null ? null : join(["u.is_simulated = 0", dStatus || null, period ? inRange("d.created_at", f.range) : null, dSearch]),
+    notices:
+      nStatus === null || exact || (s !== null && nSearch === null)
+        ? null
+        : join(["n.deposit_id IS NULL", "n.kind = 'incoming'", nStatus || null, period ? inRange("n.received_at", f.range) : null, nSearch]),
+  };
+}
+
+/* ---------- withdrawals ---------- */
+
+const WITHDRAWAL_STATUS: Record<WithdrawalView, string> = {
+  pending: "w.status = 'pending'",
+  all: "",
+  paid: "w.status = 'approved'",
+  rejected: "w.status = 'rejected'",
+};
+
+/** The withdrawals list over withdrawals `w` and members `u`; waiting ones whenever asked for, and a withdrawal number in any period. */
+export function withdrawalWhere(f: MoneyList<WithdrawalView>): Where {
+  const s = parseMoneySearch(f.search, "WD");
+  const exact = s !== null && s.id !== null && s.text === "";
+  const period = f.view !== "pending" && !exact;
+  return join([
+    "u.is_simulated = 0",
+    WITHDRAWAL_STATUS[f.view] || null,
+    period ? inRange("w.created_at", f.range) : null,
+    s &&
+      anyOf(s, {
+        id: "w.id",
+        amount: ["w.amount"],
+        text: ["u.name", "u.phone", "w.bank_account", "w.bank_name", "w.transfer_ref", "w.payout_txn_id", "w.payout_ref"],
+      }),
+  ]);
+}
+
+/* ---------- every money movement ---------- */
+
+/**
+ * The all-transactions report's parts over the period: members' wallets `t` (with `u`), pussy888 transfers
+ * `g` (with `u`), the website's bank accounts `m` (with accounts `a`), and points `p` (with `u`); null for a
+ * kind not shown. A search looks at members, references and notes as typed, and at an amount either way.
+ */
+export function allWhere(f: MoneyList<MoveKind>): Record<Exclude<MoveKind, "all">, Where | null> {
+  const part = (kind: Exclude<MoveKind, "all">, time: string, base: string | null, amount: string, cols: string[]): Where | null =>
+    f.view !== "all" && f.view !== kind ? null : join([base, inRange(time, f.range), searchEitherWay(f.search, amount, cols)]);
+  return {
+    wallet: part("wallet", "t.created_at", "u.is_simulated = 0", "t.amount", ["u.name", "u.phone", "t.ref", "t.note"]),
+    game: part("game", "g.created_at", "u.is_simulated = 0", "g.amount", ["u.name", "u.phone", "g.order_id", "g.ref", "g.username"]),
+    bank: part("bank", "m.created_at", null, "m.amount", ["m.ref", "m.note", "a.account_no", "a.account_name"]),
+    points: part("points", "p.created_at", "u.is_simulated = 0", "p.amount", ["u.name", "u.phone", "p.ref", "p.note"]),
+  };
+}
+
+/** The search over one kind of movement: the text as typed, and an amount typed as a credit or a debit of it. */
+function searchEitherWay(raw: string, amountCol: string, cols: string[]): Where | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const amount = parseMoneySearch(s, "DP")?.amount ?? null;
+  const parts: string[] = [];
+  const params: (string | number)[] = [];
+  if (amount !== null) {
+    parts.push(`${amountCol} = ? OR ${amountCol} = ?`);
+    params.push(amount, -amount);
+  }
+  for (const c of cols) {
+    parts.push(`${c} LIKE ?`);
+    params.push(like(s));
+  }
+  return { sql: `(${parts.join(" OR ")})`, params };
+}

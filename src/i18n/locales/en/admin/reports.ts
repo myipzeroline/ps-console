@@ -28,6 +28,11 @@ export const reports: typeof th = {
       title: "pussy888 credit transfers",
       description: "Every credit moved into and out of the game, with the outcome and pussy888's order id",
     },
+    activities: {
+      title: "Point activities",
+      description: "The wheel, check-ins, missions, the point shop and VIP level-ups per day: how many, points given and spent, and prize credit paid",
+    },
+    tournament: { title: "Weekly tournament", description: "Each settled week: places, members, wagers, prizes and payouts" },
   },
   daily: {
     cols: {
@@ -185,5 +190,38 @@ export const reports: typeof th = {
       withdraw: "Withdrawal",
     },
     note: "Only completed transfers count in the in/out columns; unknown ones are checked with pussy888 automatically.",
+  },
+  activities: {
+    cols: {
+      day: "Day",
+      spins: "Wheel spins",
+      wheelPoints: "Points spun",
+      wheelPaid: "Wheel prizes",
+      checkins: "Check-ins",
+      checkinPoints: "Check-in points",
+      missions: "Missions",
+      missionPoints: "Mission points",
+      trades: "Trades",
+      shopPoints: "Points traded",
+      shopPaid: "Credit traded",
+      levelUps: "Level-ups",
+      levelPaid: "Level-up bonuses",
+    },
+  },
+  tournament: {
+    cols: {
+      week: "Week (Monday)",
+      place: "Place",
+      name: "Member",
+      phone: "Phone",
+      bets: "Wagers",
+      prize: "Prize",
+      paid: "Paid",
+      status: "Status",
+      decided: "Decided",
+      staff: "Staff",
+      note: "Note",
+    },
+    note: "Settled weeks only; weeks not settled yet are on the tournament dashboard",
   },
 };
