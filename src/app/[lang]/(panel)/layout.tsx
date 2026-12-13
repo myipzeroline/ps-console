@@ -7,7 +7,7 @@ import { BrandMark } from "@/components/brand/logo";
 import { ActiveMobileNav, MobileNav } from "@/components/admin/mobile-nav";
 import { ActiveAdminNav, AdminNav, type NavState } from "@/components/admin/nav";
 import { ConfirmProvider } from "@/components/admin/confirm";
-import { NAV_ITEMS } from "@/components/admin/nav-items";
+import { allowedHrefs } from "@/components/admin/nav-items";
 import { ProfileMenu } from "@/components/admin/profile-menu";
 import { LanguageSwitcher } from "@/components/shell/language-switcher";
 import { SessionWatch } from "@/components/shell/session-watch";
@@ -42,9 +42,7 @@ const panelState = cache(async (): Promise<{ nav: NavState; depositSum: number }
   await io();
   // Until the password is changed (or 2-step sign-in set up, when required) only the security page opens.
   if (viewer.mustChangePassword || (await needsTotpSetup(viewer))) return { nav: { allowed: ["/security"], badges: { finance: 0, game: 0 } }, depositSum: 0 };
-  const allowed = NAV_ITEMS.filter((i) => (!i.ownerOnly || viewer.isOwner) && (i.need === null || can(viewer, i.need) || (i.also?.some((p) => can(viewer, p)) ?? false))).map(
-    (i) => i.href,
-  );
+  const allowed = allowedHrefs((p) => can(viewer, p), viewer.isOwner);
   const wantFinance = can(viewer, "finance.view");
   const wantGame = can(viewer, "games.manage");
   // The pussy888 badge: transfers still without an answer after 5 minutes (they need a look).

@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { serverI18n } from "@/i18n/server";
 import { toCsv } from "@/server/csv";
-import { getReport, isReportId } from "@/server/data/reports";
+import { isReportId } from "@/domain/reports";
+import { getReport } from "@/server/data/reports";
 import { audit } from "@/server/services/audit";
 import { can } from "@/server/services/employee-auth";
 import { employeeFor, getEmployee } from "@/server/session";

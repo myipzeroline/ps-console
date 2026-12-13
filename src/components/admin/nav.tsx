@@ -34,7 +34,8 @@ function Count({ n, label }: { n: number; label: string }) {
  * page is that page's link). One main menu is open at a time; going to a page opens its own.
  */
 export function AdminNav({ pathname: raw, state }: { pathname: string | null; state: NavState | null }) {
-  const sh = useI18n().t.admin.shell;
+  const { t } = useI18n();
+  const sh = t.admin.shell;
   const pathname = raw === null ? null : stripLocale(raw);
   const sections = visibleSections(state?.allowed ?? []);
   const current = sectionOf(pathname);
@@ -62,7 +63,7 @@ export function AdminNav({ pathname: raw, state }: { pathname: string | null; st
                 holdsPage={current === s.key}
                 onToggle={() => setOpen((o) => (o === s.key ? null : s.key))}
                 label={sh.sections[s.key]}
-                itemLabel={(key) => sh.items[key]}
+                itemLabel={(item) => (item.report ? t.admin.reports.list[item.report].title : sh.items[item.key])}
                 badges={state?.badges ?? null}
                 badgeLabel={waiting}
               />
@@ -104,7 +105,7 @@ function Group({
   holdsPage: boolean;
   onToggle: () => void;
   label: string;
-  itemLabel: (key: Section["items"][number]["key"]) => string;
+  itemLabel: (item: Section["items"][number]) => string;
   badges: Badges | null;
   badgeLabel: (n: number) => string;
 }) {
@@ -135,7 +136,7 @@ function Group({
             return (
               <li key={item.href} className={cn(i === 0 && "mt-0.5", i === section.items.length - 1 && "mb-1")}>
                 <Link href={item.href} aria-current={on ? "page" : undefined} className={cn(ROW, "h-9 font-normal", on ? cn(HERE, "font-medium") : IDLE)}>
-                  <span className="flex-1 truncate">{itemLabel(item.key)}</span>
+                  <span className="flex-1 truncate">{itemLabel(item)}</span>
                   <Count n={badge} label={badgeLabel(badge)} />
                 </Link>
               </li>

@@ -117,7 +117,7 @@ async function LedgerBody({ searchParams }: Pick<PageProps<"/[lang]/transactions
                 <Td className="text-xs text-ink-2">
                   {r.ref &&
                     (members ? (
-                      <Link href={`/bills?q=${encodeURIComponent(r.ref)}`} className="tnum block text-brand hover:underline">
+                      <Link href={`/lookup?q=${encodeURIComponent(r.ref)}`} className="tnum block break-all text-brand hover:underline">
                         {r.ref}
                       </Link>
                     ) : (

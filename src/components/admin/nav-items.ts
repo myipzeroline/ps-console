@@ -1,9 +1,11 @@
 /** Back-office menu data. Plain module so the server can read it to filter by permission. */
 import { Banknote, BarChart3, Gamepad2, Gift, Landmark, LayoutDashboard, MessageSquareText, Settings, UserCog, Users, type LucideIcon } from "lucide-react";
 import type { Permission } from "@/domain/permissions";
+import { REPORT_EXTRA, REPORTS, type ReportId } from "@/domain/reports";
 
 type ItemKey =
-  | "dashboard"
+  | "dashboardBank"
+  | "dashboardGateway"
   | "reports"
   | "line"
   | "chats"
@@ -13,6 +15,7 @@ type ItemKey =
   | "blocklist"
   | "finance"
   | "transactions"
+  | "lookup"
   | "referrals"
   | "banks"
   | "bankList"
@@ -29,8 +32,20 @@ type ItemKey =
   | "staff"
   | "audit";
 export type SectionKey = "dashboard" | "money" | "members" | "chats" | "reports" | "games" | "marketing" | "banking" | "system" | "team";
-/** `also`: other permissions that each open the item on their own. */
-export type Item = { href: string; key: ItemKey; need: Permission | null; also?: Permission[]; ownerOnly?: boolean; badge?: "finance" | "game" };
+/**
+ * `also`: other permissions that each open the item on their own; `plus`: permissions it needs on top of
+ * `need`. `report`: a report page, labelled with the report's title (admin.reports.list).
+ */
+export type Item = {
+  href: string;
+  key: ItemKey;
+  need: Permission | null;
+  also?: Permission[];
+  plus?: Permission[];
+  ownerOnly?: boolean;
+  badge?: "finance" | "game";
+  report?: ReportId;
+};
 /** A main menu: its icon, and the pages under it (just one: the main menu is that page's link). */
 export type Section = { key: SectionKey; icon: LucideIcon; items: Item[] };
 export type Badges = { finance: number; game: number };
@@ -41,7 +56,16 @@ export type Badges = { finance: number; game: number };
  * items only to owners.
  */
 export const NAV: Section[] = [
-  { key: "dashboard", icon: LayoutDashboard, items: [{ href: "/", key: "dashboard", need: "dashboard.view" }] },
+  {
+    key: "dashboard",
+    icon: LayoutDashboard,
+    items: [
+      // Bank accounts: the money overview (every channel), the home page
+      { href: "/", key: "dashboardBank", need: "dashboard.view" },
+      // Payment Gateway: QR payins and gateway payouts, for staff who saw that section on the dashboard
+      { href: "/dashboard/gateway", key: "dashboardGateway", need: "finance.view", also: ["reports.view"], plus: ["dashboard.view"] },
+    ],
+  },
   {
     key: "money",
     icon: Banknote,
@@ -49,6 +73,7 @@ export const NAV: Section[] = [
       { href: "/finance", key: "finance", need: "finance.view", badge: "finance" },
       { href: "/bank-notices", key: "bankNotices", need: "finance.view" },
       { href: "/transactions", key: "transactions", need: "finance.view" },
+      { href: "/lookup", key: "lookup", need: "finance.view" },
     ],
   },
   {
@@ -61,7 +86,14 @@ export const NAV: Section[] = [
     ],
   },
   { key: "chats", icon: MessageSquareText, items: [{ href: "/chats", key: "chats", need: "chats.view" }] },
-  { key: "reports", icon: BarChart3, items: [{ href: "/reports", key: "reports", need: "reports.view" }] },
+  {
+    key: "reports",
+    icon: BarChart3,
+    items: REPORTS.map((id): Item => {
+      const extra = REPORT_EXTRA[id];
+      return { href: `/reports/${id}`, key: "reports", report: id, need: "reports.view", ...(extra ? { plus: [extra] } : {}) };
+    }),
+  },
   {
     key: "games",
     icon: Gamepad2,
@@ -111,6 +143,13 @@ export const NAV: Section[] = [
 ];
 
 export const NAV_ITEMS: Item[] = NAV.flatMap((s) => s.items);
+
+/** The menu pages a staff member may open, from what they may do (`has`) and whether they own the system. */
+export function allowedHrefs(has: (p: Permission) => boolean, isOwner: boolean): string[] {
+  return NAV_ITEMS.filter(
+    (i) => (!i.ownerOnly || isOwner) && (i.need === null || has(i.need) || (i.also?.some(has) ?? false)) && (i.plus?.every(has) ?? true),
+  ).map((i) => i.href);
+}
 
 /** The main menus with the pages a staff member may open (`allowed` hrefs); empty ones left out. */
 export function visibleSections(allowed: readonly string[]): Section[] {

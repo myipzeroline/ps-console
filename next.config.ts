@@ -54,6 +54,16 @@ const nextConfig: NextConfig = {
         .filter(Boolean),
     },
   },
+  async redirects() {
+    return [
+      // The old lottery system's bill page: a reference opened there now opens the lookup (the query goes along).
+      { source: "/bills", destination: "/lookup", permanent: false },
+      // Each report is in the side menu now; the old list of reports opens the first one.
+      { source: "/reports", destination: "/reports/daily", permanent: false },
+      // The dashboards are / (bank accounts) and /dashboard/gateway; /dashboard alone opens the first.
+      { source: "/dashboard", destination: "/", permanent: false },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

@@ -1,5 +1,5 @@
 import "server-only";
-import { randomInt } from "node:crypto";
+import { uuidv7 } from "@/domain/uuid";
 import { canPayByHand, nextWithdrawalStep } from "@/domain/withdrawals";
 import { q, q1, run, tx } from "@/server/db";
 import { activeGateways, gatewayById, servesMember, type Gateway } from "@/server/payments/gateways";
@@ -53,7 +53,8 @@ export type SendResult =
   | { ok: true; state: "sent" | "unknown" }
   | { ok: false; error: "notFound" | "busy" | "noGateway" } | { ok: false; error: "rejected"; code: string; message: string };
 
-const newRef = (now: number) => `PMW${now.toString(36).toUpperCase()}${randomInt(36 ** 4).toString(36).toUpperCase().padStart(4, "0")}`;
+/** The payout's reference at the gateway (merchant_ref_id): a UUID version 7, time first. */
+const newRef = (now: number) => uuidv7(now);
 
 /** Staff send a pending withdrawal to a gateway. The row is claimed first; no transaction is held while the gateway answers. */
 export async function sendWithdrawalToGateway(id: number, gatewayId: number, actor: Actor, now = Date.now()): Promise<SendResult> {

@@ -17,9 +17,9 @@ function duration(ms: number, fl: Dict["admin"]["dashboard"]["flow"]) {
 }
 
 /**
- * Where the money moved, as four equal cards: how deposits came in, what became of QR payment requests,
- * how much of the money the banks reported was matched, and what became of withdrawals. Each card keeps
- * its English name beside the title, the way the figure is known.
+ * Where the money moved, as three equal cards: how deposits came in, how much of the money the banks
+ * reported was matched, and what became of withdrawals (QR requests and gateway payouts have their own
+ * Payment Gateway section). Each card keeps its English name beside the title, the way the figure is known.
  */
 export function FlowGrid({ d, t, lang }: { d: DashboardData; t: Dict; lang: Locale }) {
   const db = t.admin.dashboard;
@@ -28,16 +28,15 @@ export function FlowGrid({ d, t, lang }: { d: DashboardData; t: Dict; lang: Loca
   const en = (name: string) => (lang === "en" ? undefined : name);
   const link = "font-semibold text-brand hover:underline";
   const c = d.channels!;
-  const r = d.requests!;
   const w = d.withdrawals!;
   const line = d.line;
   const deposits = c.qr.sum + c.line.sum + c.staff.sum;
-  const requests = r.paid.n + r.waiting.n + r.expired.n + r.cancelled.n;
   const outs = w.paid.n + w.waiting.n + w.rejected.n;
   const yes = line ? { n: line.auto.n + line.staff.n, sum: line.auto.sum + line.staff.sum } : null;
   const no = line ? { n: line.review.n + line.closed.n, sum: line.review.sum + line.closed.sum } : null;
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+    // Three across on wide screens; on two columns the last card takes the whole row.
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:[&>*:last-child]:col-span-2 xl:grid-cols-3 xl:[&>*:last-child]:col-span-1">
       <DashCard
         title={fl.channels}
         en={en("Deposits")}
@@ -56,34 +55,6 @@ export function FlowGrid({ d, t, lang }: { d: DashboardData; t: Dict; lang: Loca
                 { key: "qr", label: fl.qr, color: "viz-1", value: c.qr.sum, figure: baht(c.qr.sum), sub: items(c.qr.n) },
                 { key: "line", label: fl.line, color: "viz-3", value: c.line.sum, figure: baht(c.line.sum), sub: items(c.line.n) },
                 { key: "staff", label: fl.staff, color: "viz-4", value: c.staff.sum, figure: baht(c.staff.sum), sub: items(c.staff.n) },
-              ]}
-            />
-          </>
-        )}
-      </DashCard>
-
-      <DashCard
-        title={fl.gateway}
-        en={en("Requests")}
-        aside={fl.gatewayAside}
-        footer={
-          <Link href="/payments" className={link}>
-            {fl.gatewayLink}
-          </Link>
-        }
-      >
-        {requests === 0 ? (
-          <CardEmpty title={fl.gatewayNone} />
-        ) : (
-          <>
-            <Headline value={shareLabel(r.paid.n, requests)} caption={fmt(fl.gatewayHeadline, { n: formatNumber(requests) })} />
-            <Outcomes
-              label={fl.byCount}
-              parts={[
-                { key: "paid", label: fl.paid, color: "viz-1", value: r.paid.n, figure: formatNumber(r.paid.n), sub: baht(r.paid.sum) },
-                { key: "waiting", label: fl.waiting, color: "viz-2", value: r.waiting.n, figure: formatNumber(r.waiting.n), sub: baht(r.waiting.sum) },
-                { key: "expired", label: fl.expired, color: "viz-3", value: r.expired.n, figure: formatNumber(r.expired.n), sub: baht(r.expired.sum) },
-                { key: "cancelled", label: fl.cancelled, color: "viz-4", value: r.cancelled.n, figure: formatNumber(r.cancelled.n), sub: baht(r.cancelled.sum) },
               ]}
             />
           </>

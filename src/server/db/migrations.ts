@@ -515,6 +515,18 @@ export const MIGRATIONS: Migration[] = [
       ) ${T}`,
     ],
   },
+  {
+    version: 20,
+    name: "find a money movement by its reference",
+    statements: [
+      // Staff look a reference up (a pussy888 order, a gateway payin or payout, DP000123): an exact match, not a scan.
+      "ALTER TABLE transactions ADD KEY IF NOT EXISTS tx_ref (ref)",
+      // ...and see the pussy888 transfers a deposit or withdrawal made.
+      "ALTER TABLE game_transfers ADD KEY IF NOT EXISTS game_transfers_ref (ref)",
+      // A provider's own transaction number, without knowing which provider (deposits_gateway_txn needs it).
+      "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_txn (gateway_txn_id)",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */

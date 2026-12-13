@@ -1,7 +1,7 @@
 import type { dashboard as th } from "../../th/admin/dashboard";
 
 export const dashboard: typeof th = {
-  title: "ဒက်ရှ်ဘုတ်",
+  title: "ဘဏ်အကောင့် ဒက်ရှ်ဘုတ်",
   description: "ကိန်းဂဏန်းအားလုံးကို ထိုင်းစံတော်ချိန်ဖြင့် တွက်သည်။ ကစားငွေနှင့် အနိုင်အရှုံးသည် pussy888 ၏ နေ့စဉ်အစီရင်ခံစာမှ လာသည်။ ငွေသွင်း/ထုတ်ကို အတည်ပြုချိန်ဖြင့် တွက်သည်။",
   hourly: "နာရီအလိုက်",
   daily: "နေ့အလိုက်",
@@ -72,7 +72,7 @@ export const dashboard: typeof th = {
     paid: "ပေးချေပြီး",
     waiting: "စောင့်ဆဲ",
     payoutsFee: "ကြေး {amount}",
-    gatewayLink: "ငွေပေးချေမှု လမ်းကြောင်းများ ဖွင့်ရန်",
+    gatewayLink: "Payment Gateway စီမံရန်",
     matchingAside: "ဤကာလ ဘဏ်အသိပေးချက်",
     matchLink: "ဘဏ်အသိပေးချက်များ ဖွင့်ရန်",
     channelsNone: "ဤကာလအတွင်း ခရက်ဒစ် မဝင်သေးပါ",
@@ -99,4 +99,12 @@ export const dashboard: typeof th = {
     payoutsVia: "Gateway မှ {n} ခု · ကြေး {amount}",
   },
   stalled: "အလိုအလျောက် လုပ်ငန်းများ 5 မိနစ်ကျော် ရပ်နေသည် (ခရက်ဒစ်ဖြည့်၊ ငွေဝင်ကိုက်ညီ၊ QR)။ စနစ်စီမံသူကို အကြောင်းကြားပါ",
+  moneySection: "ငွေဝင်-ထွက် အားလုံး",
+  moneySectionHint: "လမ်းကြောင်းအားလုံးမှ ငွေသွင်းနှင့် ငွေထုတ်၊ အတည်ပြုချိန်အလိုက် ရေတွက်",
+  gatewayTitle: "Payment Gateway ဒက်ရှ်ဘုတ်",
+  gatewayDescription: "ရွေးထားသော ကာလအတွင်း အလိုအလျောက် ခရက်ဒစ်ဝင်သော QR ငွေသွင်းနှင့် Gateway မှ ပေးချေသော ငွေထုတ် (ထိုင်းစံတော်ချိန်)",
+  gatewayOff: "Payment Gateway မချိတ်ဆက်ရသေးပါ",
+  gatewayOffHint: "Payment Gateway ထည့်ပြီးပါက QR ငွေသွင်းနှင့် Gateway ငွေထုတ်များ ဤနေရာတွင် ပြပါမည်",
+  gatewayOffAsk: "စနစ်စီမံသူက Payment Gateway ချိတ်ဆက်ပြီးပါက QR ငွေသွင်းနှင့် Gateway ငွေထုတ်များ ဤနေရာတွင် ပြပါမည်",
+  gatewayOffLink: "Payment Gateway ထည့်ရန်",
 };

@@ -1,7 +1,7 @@
 import type { dashboard as th } from "../../th/admin/dashboard";
 
 export const dashboard: typeof th = {
-  title: "ផ្ទាំងគ្រប់គ្រង",
+  title: "ផ្ទាំងគ្រប់គ្រងគណនីធនាគារ",
   description: "តួលេខទាំងអស់គិតតាមម៉ោងថៃ។ ការលេង និងលទ្ធផលមកពីរបាយការណ៍ប្រចាំថ្ងៃរបស់ pussy888 ការដាក់/ដកប្រាក់គិតពេលអនុម័ត។",
   hourly: "តាមម៉ោង",
   daily: "តាមថ្ងៃ",
@@ -72,7 +72,7 @@ export const dashboard: typeof th = {
     paid: "បានបង់",
     waiting: "រង់ចាំបង់",
     payoutsFee: "កម្រៃ {amount}",
-    gatewayLink: "បើកឆានែលទូទាត់",
+    gatewayLink: "គ្រប់គ្រង Payment Gateway",
     matchingAside: "ការជូនដំណឹងធនាគារក្នុងរយៈពេលនេះ",
     matchLink: "បើកប្រាក់ចូលពី LINE",
     channelsNone: "មិនទាន់មានក្រេឌីតចូលក្នុងរយៈពេលនេះទេ",
@@ -99,4 +99,12 @@ export const dashboard: typeof th = {
     payoutsVia: "តាម Gateway {n} · ថ្លៃសេវា {amount}",
   },
   stalled: "ប្រព័ន្ធស្វ័យប្រវត្តិឈប់ដំណើរការលើស 5 នាទី (បញ្ចូលក្រេឌីត ផ្គូផ្គងប្រាក់ចូល និង QR) សូមជូនដំណឹងអ្នកគ្រប់គ្រងប្រព័ន្ធ",
+  moneySection: "ប្រាក់ចូល-ចេញទាំងអស់",
+  moneySectionHint: "ការដាក់ និងដកប្រាក់គ្រប់ច្រក រាប់តាមពេលអនុម័ត",
+  gatewayTitle: "ផ្ទាំងគ្រប់គ្រង Payment Gateway",
+  gatewayDescription: "ការដាក់ប្រាក់តាម QR ដែលក្រេឌីតចូលដោយស្វ័យប្រវត្តិ និងការដកប្រាក់ដែលបង់តាម Gateway តាមរយៈពេលដែលបានជ្រើស គិតតាមម៉ោងថៃ",
+  gatewayOff: "មិនទាន់ភ្ជាប់ Payment Gateway នៅឡើយ",
+  gatewayOffHint: "បន្ថែម Payment Gateway រួច ការដាក់ប្រាក់តាម QR និងការដកតាម Gateway នឹងបង្ហាញនៅទីនេះ",
+  gatewayOffAsk: "នៅពេលអ្នកគ្រប់គ្រងប្រព័ន្ធភ្ជាប់ Payment Gateway រួច ការដាក់ប្រាក់តាម QR និងការដកតាម Gateway នឹងបង្ហាញនៅទីនេះ",
+  gatewayOffLink: "បន្ថែម Payment Gateway",
 };

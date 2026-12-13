@@ -200,36 +200,14 @@
 }
 
 /*
- * Colour themes, chosen in the back office (/admin/theme) and applied as <html data-theme>.
- * "royal" (the original violet) is the @theme default above. Every theme keeps the same
- * contrast floors: white on brand >= 6.4:1, brand links on canvas >= 6:1, body ink >= 16:1,
- * tertiary ink >= 4.6:1 on panel. Gold (wins) and the status colours never change.
- * Decorative art and slides follow --art-h, the theme's hue.
+ * The back office keeps one look (violet). The colour theme chosen on its ธีมสี page applies to the
+ * member site only. Decorative art and slides here follow --art-h.
  */
 @layer base {
-  :root,
-  [data-theme-preview="royal"] {
+  :root {
     --art-h: 284;
   }
-  /* A royal preview card inside another theme needs the defaults restated. */
-  [data-theme-preview="royal"] {
-    --color-canvas: oklch(0.975 0.004 285);
-    --color-panel: oklch(0.955 0.008 285);
-    --color-line: oklch(0.915 0.01 285);
-    --color-line-strong: oklch(0.84 0.014 285);
-    --color-ink: oklch(0.22 0.03 285);
-    --color-ink-2: oklch(0.44 0.025 285);
-    --color-ink-3: oklch(0.53 0.02 285);
-    --color-brand: oklch(0.46 0.19 282);
-    --color-brand-hover: oklch(0.41 0.18 282);
-    --color-brand-press: oklch(0.37 0.16 282);
-    --color-brand-soft: oklch(0.955 0.022 285);
-    --color-brand-soft-ink: oklch(0.42 0.17 282);
-    --color-brand-deep: oklch(0.3 0.12 284);
-    --color-on-deep-2: oklch(0.82 0.05 285);
-  }
-  :root,
-  [data-theme-preview] {
+  :root {
     --art-brand-a: oklch(0.64 0.2 calc(var(--art-h) + 8));
     --art-brand-b: oklch(0.38 0.17 var(--art-h));
     --art-brand-light-a: oklch(0.78 0.13 calc(var(--art-h) + 8));
@@ -243,78 +221,6 @@
     --slide-alt-from: oklch(0.32 0.13 var(--art-h));
     --slide-alt-to: oklch(0.18 0.07 var(--art-h));
     --slide-shade: oklch(0.18 0.07 var(--art-h));
-  }
-  :root[data-theme="emerald"],
-  [data-theme-preview="emerald"] {
-    --art-h: 162;
-    --color-canvas: oklch(0.975 0.004 165);
-    --color-panel: oklch(0.955 0.008 165);
-    --color-line: oklch(0.915 0.01 165);
-    --color-line-strong: oklch(0.84 0.014 165);
-    --color-ink: oklch(0.22 0.03 165);
-    --color-ink-2: oklch(0.44 0.025 165);
-    --color-ink-3: oklch(0.53 0.02 165);
-    --color-brand: oklch(0.47 0.105 162);
-    --color-brand-hover: oklch(0.42 0.09 162);
-    --color-brand-press: oklch(0.38 0.075 162);
-    --color-brand-soft: oklch(0.955 0.028 165);
-    --color-brand-soft-ink: oklch(0.43 0.085 162);
-    --color-brand-deep: oklch(0.3 0.062 165);
-    --color-on-deep-2: oklch(0.82 0.05 165);
-  }
-  :root[data-theme="sapphire"],
-  [data-theme-preview="sapphire"] {
-    --art-h: 256;
-    --color-canvas: oklch(0.975 0.004 255);
-    --color-panel: oklch(0.955 0.008 255);
-    --color-line: oklch(0.915 0.01 255);
-    --color-line-strong: oklch(0.84 0.014 255);
-    --color-ink: oklch(0.22 0.03 255);
-    --color-ink-2: oklch(0.44 0.025 255);
-    --color-ink-3: oklch(0.53 0.02 255);
-    --color-brand: oklch(0.48 0.16 257);
-    --color-brand-hover: oklch(0.43 0.15 257);
-    --color-brand-press: oklch(0.39 0.13 257);
-    --color-brand-soft: oklch(0.955 0.022 255);
-    --color-brand-soft-ink: oklch(0.44 0.14 257);
-    --color-brand-deep: oklch(0.3 0.11 258);
-    --color-on-deep-2: oklch(0.82 0.05 255);
-  }
-  :root[data-theme="ruby"],
-  [data-theme-preview="ruby"] {
-    --art-h: 18;
-    --color-canvas: oklch(0.975 0.003 15);
-    --color-panel: oklch(0.955 0.006 15);
-    --color-line: oklch(0.915 0.008 15);
-    --color-line-strong: oklch(0.84 0.011 15);
-    --color-ink: oklch(0.22 0.024 15);
-    --color-ink-2: oklch(0.44 0.02 15);
-    --color-ink-3: oklch(0.53 0.016 15);
-    --color-brand: oklch(0.49 0.18 18);
-    --color-brand-hover: oklch(0.44 0.17 18);
-    --color-brand-press: oklch(0.4 0.15 18);
-    --color-brand-soft: oklch(0.955 0.022 15);
-    --color-brand-soft-ink: oklch(0.45 0.16 18);
-    --color-brand-deep: oklch(0.3 0.11 16);
-    --color-on-deep-2: oklch(0.82 0.05 15);
-  }
-  :root[data-theme="sunset"],
-  [data-theme-preview="sunset"] {
-    --art-h: 38;
-    --color-canvas: oklch(0.975 0.003 45);
-    --color-panel: oklch(0.955 0.006 45);
-    --color-line: oklch(0.915 0.007 45);
-    --color-line-strong: oklch(0.84 0.01 45);
-    --color-ink: oklch(0.22 0.021 45);
-    --color-ink-2: oklch(0.44 0.017 45);
-    --color-ink-3: oklch(0.53 0.014 45);
-    --color-brand: oklch(0.5 0.155 38);
-    --color-brand-hover: oklch(0.45 0.145 38);
-    --color-brand-press: oklch(0.41 0.125 38);
-    --color-brand-soft: oklch(0.955 0.024 45);
-    --color-brand-soft-ink: oklch(0.46 0.135 38);
-    --color-brand-deep: oklch(0.31 0.09 36);
-    --color-on-deep-2: oklch(0.82 0.05 45);
   }
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { compactUuid, uuidv7 } from "@/domain/uuid";
+import { createHash } from "node:crypto";
 
 /**
  * pussy888 agent API (document "pussy888接口API说明文档"). Every call is a form POST signed with
@@ -305,9 +306,12 @@ export async function setPlayerEnabled(username: string, enabled: boolean): Prom
 
 /* ---------- credit ---------- */
 
-/** Order ids are unique on pussy888 and at most 50 characters. */
-export function newOrderId(prefix = process.env.PUSSY888_ORDER_PREFIX?.trim() || "pm"): string {
-  return `${prefix.replace(/[^A-Za-z0-9]/g, "").slice(0, 10)}${Date.now().toString(36)}${randomBytes(5).toString("hex")}`;
+/**
+ * Order ids are unique on pussy888 and at most 50 characters: a UUID version 7 (time first, so they sort
+ * by when they were made) in its 32 letters-and-digits form, the characters every order id has used.
+ */
+export function newOrderId(): string {
+  return compactUuid(uuidv7());
 }
 
 export type ScoreOutcome =

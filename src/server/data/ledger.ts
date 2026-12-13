@@ -40,7 +40,7 @@ export async function getLedger(params: Record<string, string | string[] | undef
   return {
     filter,
     older: rows.length > LIST_PAGE,
-    /** Links to member and bill pages are only for staff who may open them. */
+    /** Links to member pages and reference lookups are only for staff who may open them. */
     members: can(viewer, "members.view"),
     rows: rows.slice(0, LIST_PAGE).map((r) => ({ ...r, phone: view.phone(r.phone) })),
   };

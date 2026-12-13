@@ -34,10 +34,12 @@ describe("pussy888 basics", () => {
     expect(movable(9)).toBe(0);
   });
 
-  test("order ids are unique enough and fit pussy888's 50 characters", () => {
-    const ids = new Set(Array.from({ length: 200 }, () => newOrderId("pm")));
-    expect(ids.size).toBe(200);
-    for (const id of ids) expect(id.length).toBeLessThanOrEqual(50);
+  test("order ids are UUID version 7 in 32 letters and digits: unique, in time order, within pussy888's 50 characters", () => {
+    const ids = Array.from({ length: 200 }, () => newOrderId());
+    expect(new Set(ids).size).toBe(200);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$/);
+    const now = Date.now();
+    expect(Math.abs(parseInt(ids[0].slice(0, 12), 16) - now)).toBeLessThan(60_000);
   });
 
   test("configuration needs agent, authcode and secret; urls default to the documented hosts", () => {

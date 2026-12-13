@@ -11,7 +11,8 @@ import type { Locale } from "@/i18n/config";
 import { fmt, formatDate, formatDateTime, formatNumber } from "@/i18n/format";
 import { getI18n } from "@/i18n/rsc";
 import { cn } from "@/lib/cn";
-import { getReport, isReportId, type ReportCell, type ReportColumn } from "@/server/data/reports";
+import { isReportId } from "@/domain/reports";
+import { getReport, type ReportCell, type ReportColumn } from "@/server/data/reports";
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/reports/[report]">): Promise<Metadata> {
   const [{ report }, { t }] = await Promise.all([params, getI18n()]);
@@ -59,7 +60,6 @@ async function ReportBody({ params, searchParams }: { params: PageProps<"/[lang]
   return (
     <>
       <PageHeader
-        back={{ href: "/reports", label: rp.title }}
         title={meta.title}
         description={meta.description}
         actions={

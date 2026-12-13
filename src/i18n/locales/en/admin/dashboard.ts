@@ -1,7 +1,7 @@
 import type { dashboard as th } from "../../th/admin/dashboard";
 
 export const dashboard: typeof th = {
-  title: "Dashboard",
+  title: "Bank accounts dashboard",
   description: "All figures in Thai time. Play and results come from pussy888's daily reports; deposits and withdrawals count when approved.",
   hourly: "by hour",
   daily: "by day",
@@ -72,7 +72,7 @@ export const dashboard: typeof th = {
     paid: "Paid",
     waiting: "Waiting",
     payoutsFee: "Fees {amount}",
-    gatewayLink: "Open payment gateways",
+    gatewayLink: "Manage payment gateways",
     matchingAside: "Bank notices in this period",
     matchLink: "Open bank notices",
     channelsNone: "No credit came in during this period",
@@ -99,4 +99,12 @@ export const dashboard: typeof th = {
     payoutsVia: "Via gateway {n} · fees {amount}",
   },
   stalled: "Automatic jobs have stopped for over 5 minutes (crediting, matching incoming money, QR). Tell the system administrator.",
+  moneySection: "All money in and out",
+  moneySectionHint: "Deposits and withdrawals through every channel, counted when approved",
+  gatewayTitle: "Payment gateway dashboard",
+  gatewayDescription: "QR deposits credited by themselves and withdrawals paid through a gateway, for the period you pick, in Thai time.",
+  gatewayOff: "No payment gateway connected yet",
+  gatewayOffHint: "Add a payment gateway and its QR deposits and gateway withdrawals will show here.",
+  gatewayOffAsk: "Once an administrator connects a payment gateway, its QR deposits and withdrawals will show here.",
+  gatewayOffLink: "Add a payment gateway",
 };

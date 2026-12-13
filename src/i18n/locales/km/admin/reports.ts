@@ -2,7 +2,6 @@ import type { reports as th } from "../../th/admin/reports";
 
 export const reports: typeof th = {
   title: "របាយការណ៍",
-  description: "ជ្រើសរបាយការណ៍ រួចជ្រើសរយៈពេលនៅទំព័ររបាយការណ៍ គ្រប់របាយការណ៍ទាញយកជាឯកសារ CSV បើកក្នុង Excel បាន",
   download: "ទាញយក CSV",
   rows: "{n} ជួរ",
   truncated: " (បង្ហាញ 2,000 ជួរដំបូង ទាញយក CSV ឬជ្រើសរយៈពេលខ្លីជាងនេះដើម្បីមើលទាំងអស់)",

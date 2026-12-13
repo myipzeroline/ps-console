@@ -10,7 +10,8 @@ import { formatDayMonth } from "@/i18n/format";
 import { getI18n } from "@/i18n/rsc";
 import { seriesOf, sumGame, sumMoney, sumTx, AFFILIATE_TYPES, CASHBACK_TYPES } from "@/server/stats/derive";
 import { rangeStats, type RangeStats } from "@/server/stats/store";
-import { depositChannels, gatewayRequests, lineMatches, moneyFlow, noticesToReview, withdrawalOutcomes } from "@/server/stats/flow";
+import { depositChannels, lineMatches, moneyFlow, noticesToReview, withdrawalOutcomes } from "@/server/stats/flow";
+import { gatewayOverview } from "@/server/data/payments";
 import { requireEmployee } from "@/server/session";
 
 /** Play over the range from pussy888's daily reports (see server/stats). */
@@ -105,7 +106,7 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
   const showFlow = show.money || show.finance;
   // Everything that does not need the range's statistics is asked at the same time as them: each query is a
   // round trip to the database, and these do not wait on each other.
-  const [[stats, statsPrev], [queue, owed, stalled], [flow, channels, requests, outs, line, notices]] = await Promise.all([
+  const [[stats, statsPrev], [queue, owed, stalled], [flow, channels, outs, line, notices]] = await Promise.all([
     needStats ? Promise.all([rangeStats(range, now), rangeStats(prev, now)]) : Promise.resolve([null, null] as const),
     Promise.all([show.finance || show.money || show.game ? queues() : null, show.money ? liabilities() : null, jobsStalled(now)]),
     // Money in and out against what usually happens, and how it came in and went out.
@@ -113,12 +114,11 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
       ? Promise.all([
           moneyFlow(range, now, (ms) => formatDayMonth(ms, lang)),
           depositChannels(range),
-          gatewayRequests(range),
           withdrawalOutcomes(range),
           lineMatches(range),
           noticesToReview(),
         ])
-      : Promise.resolve([null, null, null, null, null, null] as const),
+      : Promise.resolve([null, null, null, null, null] as const),
   ]);
   const [game, gamePrev, players] = await Promise.all([
     show.money && stats ? gameTotals(stats) : null,
@@ -159,7 +159,6 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
     chart,
     flow,
     channels,
-    requests,
     withdrawals: outs,
     line,
     notices,
@@ -173,3 +172,28 @@ export async function getDashboard(input: { period?: string; from?: string; to?:
 }
 
 export type DashboardData = Awaited<ReturnType<typeof getDashboard>>;
+
+/**
+ * The Payment Gateway dashboard: the period's QR payins and gateway payouts, overall and per gateway, for
+ * staff who may see the dashboard and money figures (finance or reports, as the dashboard's money part).
+ */
+export async function getGatewayDashboard(input: { period?: string; from?: string; to?: string }) {
+  const viewer = await requireEmployee("dashboard.view");
+  if (!can(viewer, "reports.view")) await requireEmployee("finance.view");
+  const { lang } = await getI18n();
+  await io();
+  const now = Date.now();
+  const range = resolveRange(input, now) ?? resolveRange({ period: "today" }, now)!;
+  const [gateway, stalled] = await Promise.all([gatewayOverview(range, (ms) => formatDayMonth(ms, lang)), jobsStalled(now)]);
+  return {
+    serverNow: now,
+    range,
+    gateway,
+    /** the automatic jobs (QR crediting among them) have not run for 5 minutes */
+    stalled,
+    /** may open the Payment Gateway settings */
+    manage: can(viewer, "banks.view"),
+  };
+}
+
+export type GatewayDashboardData = Awaited<ReturnType<typeof getGatewayDashboard>>;

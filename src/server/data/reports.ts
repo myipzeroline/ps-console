@@ -13,6 +13,7 @@ import { fmt, formatDayMonth, formatNumber } from "@/i18n/format";
 import { serverI18n } from "@/i18n/server";
 import { requireEmployee } from "@/server/session";
 import { redact } from "@/domain/redact";
+import { REPORT_EXTRA, type ReportId } from "@/domain/reports";
 import { pussy888Hidden } from "@/server/pussy888";
 
 export type ColumnKind = "text" | "int" | "baht" | "pct" | "datetime" | "date";
@@ -31,11 +32,6 @@ export interface ReportTable {
   truncated?: boolean;
 }
 
-/** Report ids in menu order; titles, descriptions, and column names live in the admin dictionary (admin.reports). */
-export const REPORTS = ["daily", "players", "transfers", "registrations", "finance", "promotions", "rewards", "weeklycashback", "adjustments", "staff"] as const;
-
-export type ReportId = (typeof REPORTS)[number];
-export const isReportId = (v: unknown): v is ReportId => (REPORTS as readonly string[]).includes(v as string);
 
 /** Report words plus what the builders need to name days in the request's language. */
 type ReportsDict = Dict["admin"]["reports"] & { lang: Locale; t: Dict };
@@ -463,7 +459,8 @@ async function staff(r: DateRange, R: ReportsDict): Promise<ReportTable> {
 
 export async function getReport(id: ReportId, input: { period?: string; from?: string; to?: string }, { forExport = false } = {}) {
   const viewer = await requireEmployee(forExport ? "reports.export" : "reports.view");
-  if (id === "staff") await requireEmployee("audit.view");
+  const extra = REPORT_EXTRA[id];
+  if (extra) await requireEmployee(extra);
   await io();
   const now = Date.now();
   const range = resolveRange(input, now) ?? resolveRange({ period: "7d" }, now)!;

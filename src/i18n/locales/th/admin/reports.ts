@@ -1,7 +1,6 @@
 /** Reports: names, column headings, and notes. */
 export const reports = {
   title: "รายงาน",
-  description: "เลือกรายงาน แล้วเลือกช่วงเวลาได้ในหน้ารายงาน ทุกรายงานดาวน์โหลดเป็นไฟล์ CSV เปิดใน Excel ได้",
   download: "ดาวน์โหลด CSV",
   rows: "{n} แถว",
   truncated: " (แสดง 2,000 แถวแรก ดาวน์โหลด CSV หรือเลือกช่วงให้สั้นลงเพื่อดูทั้งหมด)",

@@ -586,16 +586,18 @@ export const content: typeof th = {
     lastError: "Last error: {error}",
   },
   payments: {
+    statsMoved: "QR deposits, gateway withdrawals and fees are on the",
+    statsLink: "Payment gateway dashboard",
     title: "Payment gateways",
     description: "Payment gateways let members deposit by QR and get credited automatically, with no staff checking slips. Add as many as you need; members see the first one that is switched on.",
     stats: {
-      title: "Overview",
       qr: "QR deposits",
       qrHint: "{n} items · avg {avg}",
       conversion: "Paid rate",
       conversionHint: "{paid} paid of {n} requests",
       payouts: "Gateway payouts",
       payoutsHint: "{n} items · {pct} succeeded",
+      payoutsHeadline: "paid of {n} withdrawals",
       fees: "Payout fees",
       feesHint: "As each payout reported them",
       open: "Open",
@@ -609,8 +611,8 @@ export const content: typeof th = {
       outLabel: "In transit",
       failedLabel: "Failed / reversed",
       payoutsNone: "No withdrawals through a gateway in this period",
-      byGateway: "By gateway",
-      colGateway: "Gateway",
+      byGateway: "By provider",
+      colGateway: "Provider",
       colRequests: "Requests",
       colPaid: "Paid",
       colDeposits: "QR deposits",
@@ -700,8 +702,7 @@ export const content: typeof th = {
   },
   theme: {
     title: "Site colour theme",
-    description:
-      "Pick the main colour for the whole site and back office. Every theme meets the same text contrast standard. Prize gold and status colours, such as closing soon or closed, stay the same in every theme.",
+    description: "Choose the member site's colours. Every theme keeps text just as readable; the gold of money and rewards, the pictures and the status colours stay the same in all of them. The site follows within about a minute. The back office always keeps its own colours.",
   },
   branding: {
     title: "Name, logo and meta",

@@ -4,17 +4,15 @@ import { Suspense } from "react";
 import { ColumnChart, Delta, Sparkline, SplitList } from "@/components/admin/charts";
 import { FlowChart } from "@/components/admin/flow-chart";
 import { KpiStrip } from "@/components/admin/kpi-strip";
-import { LiveRefresh } from "@/components/admin/live-refresh";
+import { DashboardPeriod } from "@/components/admin/dashboard-period";
 import { FlowGrid } from "@/components/admin/flow-grid";
 import { sharePercents } from "@/domain/flow";
-import { PeriodFilter } from "@/components/admin/period-filter";
 import { Table, Td, Th } from "@/components/admin/ui";
 import { ServerTimeSync } from "@/components/ui/clock";
 import { Card, Money, PageHeader, SectionTitle, Skeleton } from "@/components/ui/primitives";
 import { formatBaht } from "@/core/rules/money";
-import { rangeLabel } from "@/domain/periods";
 import type { Dict } from "@/i18n/dictionaries";
-import { fmt, formatDate, formatNumber } from "@/i18n/format";
+import { fmt, formatNumber } from "@/i18n/format";
 import { getI18n, titled } from "@/i18n/rsc";
 import { cn } from "@/lib/cn";
 import { getDashboard, type DashboardData } from "@/server/data/dashboard";
@@ -53,37 +51,38 @@ async function DashboardBody({ searchParams }: { searchParams: PageProps<"/[lang
   const sp = await searchParams;
   const [d, { lang, t }] = await Promise.all([getDashboard({ period: one(sp.period), from: one(sp.from), to: one(sp.to) }), getI18n()]);
   const db = t.admin.dashboard;
-  const per = t.admin.shell.period;
   const bucketWord = d.range.bucket === "hour" ? db.hourly : db.daily;
   const fl = db.flow;
   return (
     <div className="flex flex-col gap-5">
       <ServerTimeSync serverNow={d.serverNow} />
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <PeriodFilter basePath="/" range={d.range} />
-          <LiveRefresh label={fl.live} />
-        </div>
-        <p className="text-sm text-ink-2">
-          {rangeLabel(d.range, per)} · {d.range.from === d.range.to ? formatDate(d.range.startMs, lang, "long") : fmt(per.range, { from: formatDate(d.range.startMs, lang), to: formatDate(d.range.endMs - 1, lang) })}
-        </p>
-      </div>
+      <DashboardPeriod basePath="/" range={d.range} lang={lang} t={t} />
 
       <ActionStrip d={d} t={t} />
 
-      {d.money && <MoneyStrip d={d} t={t} />}
-      {d.flow && (
-        <FlowChart
-          title={fmt(fl.unit, { when: d.flow.kind === "rolling" ? fl.rolling : d.flow.kind === "hours" ? db.hourly : db.daily })}
-          points={d.flow.points}
-          series={[
-            { key: "deposits", label: db.depositSeries, color: "viz-1", area: true, total: d.flow.points.reduce((a, p) => a + p.deposits, 0) },
-            { key: "withdrawals", label: db.withdrawSeries, color: "viz-2", total: d.flow.points.reduce((a, p) => a + p.withdrawals, 0) },
-          ]}
-          avgLabel={fl.avg7}
-        />
+      {(d.money || d.flow) && (
+        <section aria-labelledby="money-title" className="flex flex-col gap-5">
+          <div>
+            <h2 id="money-title" className="text-lg font-semibold text-ink">
+              {db.moneySection}
+            </h2>
+            <p className="text-sm text-ink-2">{db.moneySectionHint}</p>
+          </div>
+          {d.money && <MoneyStrip d={d} t={t} />}
+          {d.flow && (
+            <FlowChart
+              title={fmt(fl.unit, { when: d.flow.kind === "rolling" ? fl.rolling : d.flow.kind === "hours" ? db.hourly : db.daily })}
+              points={d.flow.points}
+              series={[
+                { key: "deposits", label: db.depositSeries, color: "viz-1", area: true, total: d.flow.points.reduce((a, p) => a + p.deposits, 0) },
+                { key: "withdrawals", label: db.withdrawSeries, color: "viz-2", total: d.flow.points.reduce((a, p) => a + p.withdrawals, 0) },
+              ]}
+              avgLabel={fl.avg7}
+            />
+          )}
+          {d.channels && d.withdrawals && <FlowGrid d={d} t={t} lang={lang} />}
+        </section>
       )}
-      {d.channels && d.requests && d.withdrawals && <FlowGrid d={d} t={t} lang={lang} />}
 
       {d.game && d.chart && (
         <section aria-labelledby="money" className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

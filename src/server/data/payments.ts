@@ -9,9 +9,7 @@ import { PROVIDER_IDS, providerOf, type CheckResult } from "@/server/payments/pr
 import { openGatewaySecret } from "@/server/payments/secret";
 import { can } from "@/server/services/employee-auth";
 import { requireEmployee } from "@/server/session";
-import { resolveRange } from "@/domain/periods";
-import { formatDayMonth } from "@/i18n/format";
-import { getI18n } from "@/i18n/rsc";
+import type { DateRange } from "@/domain/periods";
 import { gatewayFlow, gatewayPayouts, gatewayRequests } from "@/server/stats/flow";
 
 export interface GatewayView {
@@ -186,15 +184,11 @@ export async function getPaymentsPage() {
 }
 
 /**
- * The payment gateway page's overview for a period: QR deposits and gateway payouts over time, what became
- * of QR requests and payouts, overall and for each gateway.
+ * The payment gateways' figures for a period, for the Payment Gateway dashboard: QR deposits and gateway
+ * payouts (what became of them, the flow over time) and the same for each gateway. `configured` is false
+ * while no gateway is set up. Callers check the viewer may see money figures.
  */
-export async function getPaymentsStats(input: { period?: string; from?: string; to?: string }) {
-  await requireEmployee("banks.view");
-  const { lang } = await getI18n();
-  await io();
-  const now = Date.now();
-  const range = resolveRange(input, now) ?? resolveRange({ period: "today" }, now)!;
+export async function gatewayOverview(range: DateRange, dayLabel: (ms: number) => string) {
   const gateways = await tolerateMissingColumn(
     () =>
       tolerateMissingTable(
@@ -206,19 +200,21 @@ export async function getPaymentsStats(input: { period?: string; from?: string; 
   const [requests, payouts, flow, each] = await Promise.all([
     gatewayRequests(range),
     gatewayPayouts(range),
-    gatewayFlow(range, (ms) => formatDayMonth(ms, lang)),
-    Promise.all(
-      gateways.map(async (g) => ({
-        id: Number(g.id),
-        name: g.name,
-        sandbox: g.mode === "sandbox",
-        logo: gatewayLogoSrc(g.provider, g.logo),
-        requests: await gatewayRequests(range, Number(g.id)),
-        payouts: await gatewayPayouts(range, Number(g.id)),
-      })),
-    ),
+    gatewayFlow(range, dayLabel),
+    // Each gateway's own figures, beside its name, mode and logo.
+    gateways.length > 0
+      ? Promise.all(
+          gateways.map(async (g) => ({
+            id: Number(g.id),
+            name: g.name,
+            sandbox: g.mode === "sandbox",
+            logo: gatewayLogoSrc(g.provider, g.logo),
+            ...(await Promise.all([gatewayRequests(range, Number(g.id)), gatewayPayouts(range, Number(g.id))]).then(([requests, payouts]) => ({ requests, payouts }))),
+          })),
+        )
+      : Promise.resolve([]),
   ]);
-  return { range, requests, payouts, flow, gateways: each };
+  return { configured: gateways.length > 0, requests, payouts, flow, gateways: each };
 }
 
-export type PaymentsStats = Awaited<ReturnType<typeof getPaymentsStats>>;
+export type GatewayOverview = Awaited<ReturnType<typeof gatewayOverview>>;

@@ -1,7 +1,7 @@
 import type { dashboard as th } from "../../th/admin/dashboard";
 
 export const dashboard: typeof th = {
-  title: "ແດຊບອດ",
+  title: "ແດຊບອດບັນຊີທະນາຄານ",
   description: "ຕົວເລກທັງໝົດນັບຕາມເວລາໄທ ຍອດຫຼິ້ນ ແລະ ໄດ້ເສຍມາຈາກລາຍງານລາຍວັນຂອງ pussy888 ຝາກຖອນນັບຕາມເວລາທີ່ອະນຸມັດ",
   hourly: "ລາຍຊົ່ວໂມງ",
   daily: "ລາຍວັນ",
@@ -72,7 +72,7 @@ export const dashboard: typeof th = {
     paid: "ຊຳລະແລ້ວ",
     waiting: "ລໍຖ້າຊຳລະ",
     payoutsFee: "ຄ່າທຳນຽມ {amount}",
-    gatewayLink: "ເບິ່ງຊ່ອງທາງຊຳລະເງິນ",
+    gatewayLink: "ຈັດການ Payment Gateway",
     matchingAside: "ແຈ້ງເຕືອນເງິນເຂົ້າໃນຊ່ວງນີ້",
     matchLink: "ເບິ່ງເງິນເຂົ້າຈາກ LINE",
     channelsNone: "ຍັງບໍ່ມີເຄຣດິດເຂົ້າໃນຊ່ວງນີ້",
@@ -99,4 +99,12 @@ export const dashboard: typeof th = {
     payoutsVia: "ຜ່ານ Gateway {n} ລາຍການ · ຄ່າທຳນຽມ {amount}",
   },
   stalled: "ລະບົບອັດຕະໂນມັດຢຸດເຮັດວຽກເກີນ 5 ນາທີ (ເຕີມເຄຣດິດ ຈັບຄູ່ເງິນເຂົ້າ ແລະ QR) ແຈ້ງຜູ້ດູແລລະບົບ",
+  moneySection: "ເງິນເຂົ້າ-ອອກທັງໝົດ",
+  moneySectionHint: "ຝາກ ແລະ ຖອນທຸກຊ່ອງທາງ ນັບຕາມເວລາທີ່ອະນຸມັດ",
+  gatewayTitle: "ແດຊບອດ Payment Gateway",
+  gatewayDescription: "ຍອດຝາກຜ່ານ QR ທີ່ເຄຣດິດເຂົ້າເອງອັດຕະໂນມັດ ແລະ ຍອດຖອນທີ່ຈ່າຍຜ່ານ Gateway ຕາມຊ່ວງເວລາທີ່ເລືອກ ນັບຕາມເວລາໄທ",
+  gatewayOff: "ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່ Payment Gateway",
+  gatewayOffHint: "ເພີ່ມ Payment Gateway ແລ້ວ ຍອດຝາກຜ່ານ QR ແລະ ຖອນຜ່ານ Gateway ຈະສະແດງຢູ່ບ່ອນນີ້",
+  gatewayOffAsk: "ເມື່ອຜູ້ດູແລລະບົບເຊື່ອມຕໍ່ Payment Gateway ແລ້ວ ຍອດຝາກຜ່ານ QR ແລະ ຖອນຜ່ານ Gateway ຈະສະແດງຢູ່ບ່ອນນີ້",
+  gatewayOffLink: "ເພີ່ມ Payment Gateway",
 };

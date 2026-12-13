@@ -2,7 +2,6 @@ import type { reports as th } from "../../th/admin/reports";
 
 export const reports: typeof th = {
   title: "Reports",
-  description: "Pick a report, then choose the period on the report page. Every report downloads as a CSV file that opens in Excel.",
   download: "Download CSV",
   rows: "{n} rows",
   truncated: " (showing the first 2,000 rows; download the CSV or pick a shorter period to see everything)",

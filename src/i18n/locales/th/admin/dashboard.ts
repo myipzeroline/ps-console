@@ -1,6 +1,6 @@
 /** Back-office dashboard. */
 export const dashboard = {
-  title: "แดชบอร์ด",
+  title: "แดชบอร์ดบัญชีธนาคาร",
   description: "ตัวเลขทั้งหมดนับตามเวลาไทย ยอดเล่นและได้เสียมาจากรายงานรายวันของ pussy888 ฝากถอนนับตามเวลาที่อนุมัติ",
   hourly: "รายชั่วโมง",
   daily: "รายวัน",
@@ -71,7 +71,7 @@ export const dashboard = {
     paid: "ชำระแล้ว",
     waiting: "รอชำระ",
     payoutsFee: "ค่าธรรมเนียม {amount}",
-    gatewayLink: "ดูช่องทางชำระเงิน",
+    gatewayLink: "จัดการ Payment Gateway",
     matchingAside: "แจ้งเตือนเงินเข้าในช่วงนี้",
     matchLink: "ดูเงินเข้าจาก LINE",
     channelsNone: "ยังไม่มีเครดิตเข้าในช่วงนี้",
@@ -98,4 +98,12 @@ export const dashboard = {
     payoutsVia: "ผ่าน Gateway {n} รายการ · ค่าธรรมเนียม {amount}",
   },
   stalled: "ระบบอัตโนมัติหยุดทำงานเกิน 5 นาที (เติมเครดิต จับคู่เงินเข้า และ QR) แจ้งผู้ดูแลระบบ",
+  moneySection: "เงินเข้า-ออกทั้งหมด",
+  moneySectionHint: "ฝากและถอนทุกช่องทาง นับตามเวลาที่อนุมัติ",
+  gatewayTitle: "แดชบอร์ด Payment Gateway",
+  gatewayDescription: "ยอดฝากผ่าน QR ที่เครดิตเข้าเองอัตโนมัติ และยอดถอนที่จ่ายผ่าน Gateway ตามช่วงเวลาที่เลือก นับตามเวลาไทย",
+  gatewayOff: "ยังไม่ได้เชื่อมต่อ Payment Gateway",
+  gatewayOffHint: "เพิ่ม Payment Gateway แล้ว ยอดฝากผ่าน QR และถอนผ่าน Gateway จะแสดงที่นี่",
+  gatewayOffAsk: "เมื่อผู้ดูแลระบบเชื่อมต่อ Payment Gateway แล้ว ยอดฝากผ่าน QR และถอนผ่าน Gateway จะแสดงที่นี่",
+  gatewayOffLink: "เพิ่ม Payment Gateway",
 };
