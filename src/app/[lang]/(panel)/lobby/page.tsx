@@ -1,14 +1,14 @@
 import { Suspense } from "react";
 import { LobbyEditor, LobbyRow } from "@/components/admin/lobby-editor";
 import { PageHeader, SectionTitle, Skeleton } from "@/components/ui/primitives";
-import { GAME_CATEGORIES } from "@/domain/lobby";
+import { GAME_CATEGORIES, homeHand } from "@/domain/lobby";
 import { fmt } from "@/i18n/format";
 import { getI18n, titled } from "@/i18n/rsc";
 import { getAdminLobby } from "@/server/data/admin";
 
 export const generateMetadata = () => titled((t) => t.admin.content.lobby.title);
 
-/** The member site's game lobby: games with covers under ยอดนิยม, มาใหม่ and แจ็คพอต. */
+/** The game covers of the member site's home page, grouped ยอดนิยม, มาใหม่ and แจ็คพอต; the ones it shows now are marked. */
 export default async function AdminLobbyPage() {
   const lb = (await getI18n()).t.admin.content.lobby;
   return (
@@ -24,6 +24,7 @@ export default async function AdminLobbyPage() {
 async function LobbyBody() {
   const [{ games, ready, cdn }, { t }] = await Promise.all([getAdminLobby(), getI18n()]);
   const lb = t.admin.content.lobby;
+  const onHome = new Set(homeHand(games).map((g) => g.id));
   if (!ready) return <p className="rounded-card border border-warning bg-warning-soft px-4 py-3 text-sm">{lb.notReady}</p>;
   return (
     <div className="flex flex-col gap-8">
@@ -40,7 +41,7 @@ async function LobbyBody() {
             ) : (
               <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
                 {list.map((g, i) => (
-                  <LobbyRow key={g.id} game={g} first={i === 0} last={i === list.length - 1} />
+                  <LobbyRow key={g.id} game={g} first={i === 0} last={i === list.length - 1} onHome={onHome.has(g.id)} />
                 ))}
               </ul>
             )}

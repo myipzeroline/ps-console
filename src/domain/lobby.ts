@@ -1,6 +1,8 @@
+import { isImageRef } from "./media-ref";
+
 /**
  * The member site's game lobby as staff manage it (/lobby): pussy888 games with a cover picture,
- * each under one tab, ยอดนิยม (hot), มาใหม่ (new) or แจ็คพอต (jackpot). Pure.
+ * each in one group, ยอดนิยม (hot), มาใหม่ (new) or แจ็คพอต (jackpot). Pure.
  */
 
 export const GAME_CATEGORIES = ["hot", "new", "jackpot"] as const;
@@ -45,4 +47,15 @@ export function cleanLobbyI18n(input: unknown): LobbyI18n {
     if (blurb) out[lang] = { blurb };
   }
   return out;
+}
+
+/**
+ * The covers the member site's home page deals as a hand of cards (its PlayGate): the shown games with a
+ * usable picture, popular ones first, then new, then jackpot, each group in its order; five when there
+ * are five, three when there are three or four, none below that. Keep in step with the member site.
+ */
+export function homeHand<T extends { id: number; category: string; sort: number; active: boolean; image: string | null }>(games: readonly T[]): T[] {
+  const rank = (c: string) => (GAME_CATEGORIES as readonly string[]).indexOf(c);
+  const dealt = games.filter((g) => g.active && isImageRef(g.image)).sort((a, b) => rank(a.category) - rank(b.category) || a.sort - b.sort || a.id - b.id);
+  return dealt.length >= 5 ? dealt.slice(0, 5) : dealt.length >= 3 ? dealt.slice(0, 3) : [];
 }

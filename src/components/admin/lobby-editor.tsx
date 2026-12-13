@@ -37,7 +37,8 @@ function Cover({ src, hue, className }: { src: string | null; hue: number; class
   );
 }
 
-export function LobbyRow({ game, first, last }: { game: LobbyGame; first: boolean; last: boolean }) {
+/** One game in the list; `onHome`: its cover is among those the member site's home page shows now. */
+export function LobbyRow({ game, first, last, onHome }: { game: LobbyGame; first: boolean; last: boolean; onHome: boolean }) {
   const { t } = useI18n();
   const ct = t.admin.content;
   const lb = ct.lobby;
@@ -56,7 +57,10 @@ export function LobbyRow({ game, first, last }: { game: LobbyGame; first: boolea
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{game.name}</p>
         <p className="truncate text-xs text-ink-3">{game.blurb || "-"}</p>
-        <div className="mt-1">{game.active ? <Badge tone="success">{lb.shown}</Badge> : <Badge tone="outline">{lb.hidden}</Badge>}</div>
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {game.active ? <Badge tone="success">{lb.shown}</Badge> : <Badge tone="outline">{lb.hidden}</Badge>}
+          {onHome && <Badge tone="gold">{lb.onHome}</Badge>}
+        </div>
       </div>
       <div className="flex items-center gap-1">
         <Button size="iconSm" variant="ghost" disabled={first || pending} onClick={() => act(() => moveLobbyGameAction(game.id, -1))} aria-label={lb.up}>
