@@ -24,6 +24,7 @@ export const shell: typeof th = {
     banks: "ဘဏ်အကောင့်များ",
     promotions: "ပရိုမိုးရှင်းနှင့် ကူပွန်",
     activities: "ပွိုင့် လှုပ်ရှားမှုများ",
+    tournament: "ပြိုင်ပွဲ",
     banners: "ပင်မစာမျက်နှာ ဘန်နာ",
     theme: "အရောင်အပြင်အဆင်",
     branding: "အမည်၊ လိုဂိုနှင့် meta",

@@ -24,6 +24,7 @@ type ItemKey =
   | "telegram"
   | "promotions"
   | "activities"
+  | "tournament"
   | "banners"
   | "ticker"
   | "theme"
@@ -108,6 +109,7 @@ export const NAV: Section[] = [
     items: [
       { href: "/promotions", key: "promotions", need: "promotions.manage" },
       { href: "/activities", key: "activities", need: "promotions.manage" },
+      { href: "/tournament", key: "tournament", need: "promotions.manage" },
       { href: "/banners", key: "banners", need: "content.manage" },
       { href: "/ticker", key: "ticker", need: "content.manage" },
     ],

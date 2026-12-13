@@ -21,6 +21,8 @@ export async function saveActivity(a: ActivityInput, now = Date.now()): Promise<
       checkin: { ...DEFAULT_ACTIVITIES.checkin, ...stored.checkin },
       shop: { ...DEFAULT_ACTIVITIES.shop, ...stored.shop },
       levels: { ...DEFAULT_ACTIVITIES.levels, ...stored.levels },
+      missions: { ...DEFAULT_ACTIVITIES.missions, ...stored.missions },
+      tournament: { ...DEFAULT_ACTIVITIES.tournament, ...stored.tournament },
     };
     await setSetting("activities", { ...current, [a.kind]: a.value }, now);
     return current[a.kind];

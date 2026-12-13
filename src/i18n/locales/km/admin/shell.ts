@@ -24,6 +24,7 @@ export const shell: typeof th = {
     banks: "គណនីធនាគារ",
     promotions: "ប្រូម៉ូសិន និងគូប៉ុង",
     activities: "សកម្មភាពពិន្ទុ",
+    tournament: "ការប្រកួត",
     banners: "បដាទំព័រដើម",
     theme: "ស្បែកពណ៌",
     branding: "ឈ្មោះ ឡូហ្គោ និង meta",

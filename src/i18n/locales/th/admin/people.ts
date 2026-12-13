@@ -118,6 +118,7 @@ export const people = {
       wheel: "หมุนวงล้อ",
       checkin: "เช็คอินรายวัน",
       redeem: "แลกแต้ม",
+      mission: "ภารกิจรายวัน",
     },
   },
   finance: {
@@ -302,6 +303,9 @@ export const people = {
       "block.remove": "ยกเลิกบล็อก",
       "member.password": "ตั้งรหัสผ่านสมาชิก",
       "settings.activities": "แก้ตั้งค่ากิจกรรมแลกแต้ม",
+      "tournament.settle": "สรุปผลทัวร์นาเมนต์",
+      "tournament.pay": "จ่ายรางวัลทัวร์นาเมนต์",
+      "tournament.skip": "ข้ามรางวัลทัวร์นาเมนต์",
       "deposit.approve": "อนุมัติฝาก",
       "games.sync": "ซิงค์รายการเกม",
       "games.product": "เปิด/ปิดค่ายเกม",

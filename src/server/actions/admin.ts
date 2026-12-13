@@ -7,6 +7,7 @@ import { BANKS } from "@/domain/banks";
 import { addBlock, blockMember, removeBlock, type BlockError, removeBlocks } from "@/server/services/blocklist";
 import type { Dict } from "@/i18n/dictionaries";
 import { fmt } from "@/i18n/format";
+import { payPlace, settleWeek, skipPlace } from "@/server/services/tournament";
 import { serverI18n } from "@/i18n/server";
 import { cleanContentI18n } from "@/server/content-i18n";
 import { refresh, updateTag } from "next/cache";
@@ -1207,6 +1208,8 @@ export async function saveActivityAction(kind: ActivityKind, input: ActivitySett
       bonus: a.badLevelBonus,
       turnover: a.badTurnover,
     },
+    missions: { items: a.badMissionItems, ids: a.badMissionItems, kinds: a.badMissionItems, targets: a.badMissionTarget, points: a.badMissionPoints, empty: a.badMissionEmpty },
+    tournament: { prizes: a.badTournamentPrizes, order: a.badTournamentOrder, minimum: a.badTournamentMinimum, turnover: a.badTurnover },
   };
   const problem = activityProblem(next);
   if (problem) return { ok: false, error: messages[next.kind][problem] };
@@ -1220,6 +1223,42 @@ export async function saveActivityAction(kind: ActivityKind, input: ActivitySett
     g.ip,
   );
   return done(a.saved);
+}
+
+/* ---------- weekly tournament ---------- */
+
+/** Write a finished week's places, ready to pay. Needs promotions.manage. */
+export async function settleTournamentAction(weekKey: string): Promise<ActionResult> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  const week = String(weekKey ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) return { ok: false, error: g.e.generic.incomplete };
+  const tn = g.e.tournament;
+  const r = await settleWeek(week, g.viewer.id);
+  if (!r.ok) return { ok: false, error: tn[r.error] };
+  await audit(g.viewer.id, "tournament.settle", `week:${week}`, { places: r.places }, Date.now(), g.ip);
+  return done(fmt(tn.settled, { n: r.places }));
+}
+
+/** Pay one settled place into the member's wallet and on into the game. Needs members.adjust: it moves money. */
+export async function payTournamentAction(id: number): Promise<ActionResult> {
+  const g = await gate("members.adjust");
+  if ("refusal" in g) return g.refusal;
+  const r = await payPlace(Number(id), g.viewer.id);
+  if (!r.ok) return { ok: false, error: g.e.tournament[r.error] };
+  await audit(g.viewer.id, "tournament.pay", `user:${r.userId}`, { week: r.week, place: r.rank, prize: r.prize }, Date.now(), g.ip);
+  return done(g.e.tournament.paid);
+}
+
+/** Decide not to pay a settled place, with the reason. Needs members.adjust. */
+export async function skipTournamentAction(id: number, reason: string): Promise<ActionResult> {
+  const g = await gate("members.adjust");
+  if ("refusal" in g) return g.refusal;
+  const why = String(reason ?? "").trim();
+  if (why.length < 3) return { ok: false, error: g.e.tournament.reason };
+  if (!(await skipPlace(Number(id), g.viewer.id, why))) return { ok: false, error: g.e.tournament.gone };
+  await audit(g.viewer.id, "tournament.skip", `result:${Number(id)}`, { reason: why }, Date.now(), g.ip);
+  return done(g.e.tournament.skipped);
 }
 
 /* ---------- pussy888 game accounts ---------- */

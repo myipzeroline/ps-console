@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { CheckinForm } from "@/components/admin/activities/checkin-form";
 import { LevelsForm } from "@/components/admin/activities/levels-form";
+import { MissionsForm } from "@/components/admin/activities/missions-form";
 import { ShopForm } from "@/components/admin/activities/shop-form";
 import { WheelForm } from "@/components/admin/activities/wheel-form";
 import { Table, Td, Th } from "@/components/admin/ui";
@@ -38,6 +39,7 @@ async function ActivitiesBody() {
         {/* Their estimates compare against the wheel as it is saved. */}
         <CheckinForm initial={data.settings.checkin} wheel={data.settings.wheel} />
         <ShopForm initial={data.settings.shop} wheel={data.settings.wheel} pointRule={data.pointRule} />
+        <MissionsForm initial={data.settings.missions} checkinOn={data.settings.checkin.enabled} wheelOn={data.settings.wheel.enabled} />
         <LevelsForm initial={data.settings.levels} />
       </div>
 

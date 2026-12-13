@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_ACTIVITIES, affordableSlot, beatsWheel, redeemBlock, shopProblem, checkinDay, checkinEstimate, checkinMissing, checkinProblem, checkinSince, pickPrize, returnShare, wheelAverage, wheelProblem } from "./activities";
+import { DEFAULT_ACTIVITIES, affordableSlot, beatsWheel, liveMissions, missionProgress, missionsProblem, placings, tournamentProblem, tournamentWeek, redeemBlock, shopProblem, checkinDay, checkinEstimate, checkinMissing, checkinProblem, checkinSince, pickPrize, returnShare, wheelAverage, wheelProblem } from "./activities";
 import { DEFAULT_POINT_RULE } from "./points";
 
 const wheel = DEFAULT_ACTIVITIES.wheel;
@@ -130,5 +130,90 @@ describe("the point shop", () => {
     expect(shopProblem({ ...shop, withinDays: 0 })).toBe("days");
     expect(shopProblem({ ...shop, minDeposit: 0 })).toBe("deposit");
     expect(shopProblem({ ...shop, requireDeposit: false, withinDays: 0, minDeposit: 0 })).toBeNull();
+  });
+});
+
+describe("daily missions", () => {
+  const missions = DEFAULT_ACTIVITIES.missions;
+  const base = { deposited: 0, bets: 0, checkedIn: false, spins: 0 };
+
+  test("they start switched off, with a deposit, a play and a check-in mission ready to turn on", () => {
+    expect(missions.enabled).toBe(false);
+    expect(missions.missions.map((m) => m.kind)).toEqual(["deposit", "play", "checkin"]);
+    expect(missionsProblem(missions)).toBeNull();
+    expect(missionsProblem({ ...missions, enabled: true })).toBeNull();
+  });
+
+  test("progress is measured by today's facts and stops at the target", () => {
+    const deposit = { kind: "deposit" as const, target: 300_00 };
+    expect(missionProgress(deposit, { ...base, deposited: 100_00 })).toEqual({ value: 100_00, done: false });
+    expect(missionProgress(deposit, { ...base, deposited: 500_00 })).toEqual({ value: 300_00, done: true });
+    expect(missionProgress({ kind: "play", target: 1_000_00 }, { ...base, bets: 1_000_00 })).toEqual({ value: 1_000_00, done: true });
+    expect(missionProgress({ kind: "checkin", target: 1 }, { ...base, checkedIn: true })).toEqual({ value: 1, done: true });
+    expect(missionProgress({ kind: "spin", target: 3 }, { ...base, spins: 2 })).toEqual({ value: 2, done: false });
+  });
+
+  test("members only see the active missions whose activity is on", () => {
+    const a = {
+      missions: { enabled: true, missions: [...missions.missions, { id: "spin", kind: "spin" as const, target: 2, points: 5, active: true }, { id: "off", kind: "deposit" as const, target: 100_00, points: 1, active: false }] },
+      checkin: { ...DEFAULT_ACTIVITIES.checkin, enabled: false },
+      wheel: { ...DEFAULT_ACTIVITIES.wheel, enabled: true },
+    };
+    expect(liveMissions(a).map((m) => m.id)).toEqual(["deposit", "play", "spin"]);
+    expect(liveMissions({ ...a, missions: { ...a.missions, enabled: false } })).toEqual([]);
+  });
+
+  test("settings: up to six missions with unique ids, sensible targets and points, one active when on", () => {
+    const one = missions.missions[0];
+    expect(missionsProblem({ enabled: false, missions: Array.from({ length: 7 }, (_, i) => ({ ...one, id: `m${i}` })) })).toBe("items");
+    expect(missionsProblem({ enabled: false, missions: [one, one] })).toBe("ids");
+    expect(missionsProblem({ enabled: false, missions: [{ ...one, kind: "bet" as never }] })).toBe("kinds");
+    expect(missionsProblem({ enabled: false, missions: [{ ...one, target: 50 }] })).toBe("targets");
+    expect(missionsProblem({ enabled: false, missions: [{ ...one, id: "c", kind: "checkin", target: 2 }] })).toBe("targets");
+    expect(missionsProblem({ enabled: false, missions: [{ ...one, points: 0 }] })).toBe("points");
+    expect(missionsProblem({ enabled: true, missions: [{ ...one, active: false }] })).toBe("empty");
+  });
+});
+
+describe("the weekly tournament", () => {
+  const tour = DEFAULT_ACTIVITIES.tournament;
+
+  test("it starts switched off, paying five places with the biggest prize first", () => {
+    expect(tour.enabled).toBe(false);
+    expect(tour.prizes).toEqual([3_000_00, 2_000_00, 1_000_00, 500_00, 500_00]);
+    expect(tournamentProblem(tour)).toBeNull();
+  });
+
+  test("a week runs Monday to Sunday, Bangkok time: Sunday night and Monday morning are different weeks", () => {
+    const sunday = Date.UTC(2026, 11, 13, 16, 59); // 23:59 Sunday 13 Dec in Bangkok
+    const monday = Date.UTC(2026, 11, 13, 17, 0); // 00:00 Monday 14 Dec in Bangkok
+    expect(tournamentWeek(sunday)).toEqual({ key: "2026-12-07", last: "2026-12-13", endsAt: monday });
+    expect(tournamentWeek(monday).key).toBe("2026-12-14");
+  });
+
+  test("places: the most wagered first, only from the minimum, as many as there are prizes; a tie goes to the earlier member", () => {
+    const rows = [
+      { userId: 5, bets: 900_00 },
+      { userId: 2, bets: 5_000_00 },
+      { userId: 9, bets: 5_000_00 },
+      { userId: 1, bets: 2_000_00 },
+      { userId: 7, bets: 3_000_00 },
+    ];
+    const places = placings(rows, { prizes: [300_00, 200_00, 100_00], minBets: 1_000_00 });
+    expect(places.map((p) => [p.rank, p.userId, p.prize])).toEqual([
+      [1, 2, 300_00],
+      [2, 9, 200_00],
+      [3, 7, 100_00],
+    ]);
+    expect(placings(rows, { prizes: [300_00], minBets: 10_000_00 })).toEqual([]);
+  });
+
+  test("settings: one to ten prizes from ฿1, never more for a lower place; a sensible minimum and turnover", () => {
+    expect(tournamentProblem({ ...tour, prizes: [] })).toBe("prizes");
+    expect(tournamentProblem({ ...tour, prizes: Array(11).fill(100_00) })).toBe("prizes");
+    expect(tournamentProblem({ ...tour, prizes: [50] })).toBe("prizes");
+    expect(tournamentProblem({ ...tour, prizes: [100_00, 200_00] })).toBe("order");
+    expect(tournamentProblem({ ...tour, minBets: -1 })).toBe("minimum");
+    expect(tournamentProblem({ ...tour, turnoverX: 51 })).toBe("turnover");
   });
 });

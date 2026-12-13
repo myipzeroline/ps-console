@@ -23,6 +23,7 @@ export const shell = {
     banks: "บัญชีธนาคาร",
     promotions: "โปรโมชั่นและคูปอง",
     activities: "กิจกรรมแลกแต้ม",
+    tournament: "ทัวร์นาเมนต์",
     banners: "แบนเนอร์หน้าแรก",
     theme: "ธีมสี",
     branding: "ชื่อเว็บและโลโก้",

@@ -119,6 +119,7 @@ export const people: typeof th = {
       wheel: "បង្វិលកង់",
       checkin: "ចុះវត្តមានប្រចាំថ្ងៃ",
       redeem: "ប្តូរពិន្ទុ",
+      mission: "បេសកកម្មប្រចាំថ្ងៃ",
     },
   },
   finance: {
@@ -305,6 +306,9 @@ export const people: typeof th = {
       "block.remove": "ដកការហាមឃាត់",
       "deposit.approve": "បានអនុម័តការដាក់ប្រាក់",
       "settings.activities": "កែការកំណត់សកម្មភាពពិន្ទុ",
+      "tournament.settle": "សរុបលទ្ធផលការប្រកួត",
+      "tournament.pay": "បង់រង្វាន់ការប្រកួត",
+      "tournament.skip": "រំលងរង្វាន់ការប្រកួត",
       "deposit.reject": "បានបដិសេធការដាក់ប្រាក់",
       "games.sync": "ធ្វើសមកាលកម្មហ្គេម",
       "games.product": "បើក/បិទអ្នកផ្តល់ហ្គេម",

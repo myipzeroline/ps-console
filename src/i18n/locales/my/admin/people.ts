@@ -119,6 +119,7 @@ export const people: typeof th = {
       wheel: "ဘီးလှည့်ခြင်း",
       checkin: "နေ့စဉ် Check-in",
       redeem: "ပွိုင့်လဲလှယ်",
+      mission: "နေ့စဉ်မစ်ရှင်",
     },
   },
   finance: {
@@ -305,6 +306,9 @@ export const people: typeof th = {
       "block.remove": "ပိတ်ပင်မှု ဖယ်ရှားခြင်း",
       "deposit.approve": "ငွေသွင်း အတည်ပြုခဲ့",
       "settings.activities": "ပွိုင့် လှုပ်ရှားမှု ပြင်ဆင်ခြင်း",
+      "tournament.settle": "ပြိုင်ပွဲ ရလဒ်ချုပ်",
+      "tournament.pay": "ပြိုင်ပွဲဆု ပေး",
+      "tournament.skip": "ပြိုင်ပွဲဆု ကျော်",
       "deposit.reject": "ငွေသွင်း ငြင်းပယ်ခဲ့",
       "games.sync": "ဂိမ်းစာရင်း ချိန်ကိုက်ခြင်း",
       "games.product": "ဂိမ်းကုမ္ပဏီ ဖွင့်/ပိတ်",

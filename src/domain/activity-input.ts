@@ -5,14 +5,21 @@
  */
 import {
   LEVEL_MAX_TIERS,
+  MISSION_MAX,
+  TOURNAMENT_MAX_PRIZES,
   checkinProblem,
   levelsProblem,
+  missionsProblem,
   shopProblem,
+  tournamentProblem,
   wheelProblem,
   type ActivitySettings,
   type CheckinSettings,
   type LevelSettings,
+  type MissionKind,
+  type MissionSettings,
   type ShopSettings,
+  type TournamentSettings,
   type WheelSettings,
 } from "./activities";
 
@@ -69,6 +76,21 @@ const readers: { [K in ActivityKind]: (v: Raw) => ActivitySettings[K] } = {
       };
     }),
   }),
+  missions: (m): MissionSettings => ({
+    enabled: !!m.enabled,
+    // One more mission than allowed is kept, so too many is reported rather than silently cut.
+    missions: list(m.missions, MISSION_MAX + 1).map((x) => {
+      const o = object(x);
+      return { id: String(o.id ?? ""), kind: String(o.kind ?? "") as MissionKind, target: Number(o.target), points: Number(o.points), active: !!o.active };
+    }),
+  }),
+  tournament: (t): TournamentSettings => ({
+    enabled: !!t.enabled,
+    // One more prize than allowed is kept, so too many is reported rather than silently cut.
+    prizes: list(t.prizes, TOURNAMENT_MAX_PRIZES + 1).map(Number),
+    minBets: Number(t.minBets),
+    turnoverX: Number(t.turnoverX),
+  }),
 };
 
 export function readActivity(kind: unknown, input: unknown): ActivityInput | null {
@@ -87,5 +109,9 @@ export function activityProblem(a: ActivityInput): string | null {
       return shopProblem(a.value);
     case "levels":
       return levelsProblem(a.value);
+    case "missions":
+      return missionsProblem(a.value);
+    case "tournament":
+      return tournamentProblem(a.value);
   }
 }

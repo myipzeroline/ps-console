@@ -119,6 +119,7 @@ export const people: typeof th = {
       wheel: "ໝູນວົງລໍ້",
       checkin: "ເຊັກອິນປະຈຳວັນ",
       redeem: "ແລກແຕ້ມ",
+      mission: "ພາລະກິດປະຈຳວັນ",
     },
   },
   finance: {
@@ -303,6 +304,9 @@ export const people: typeof th = {
       "block.remove": "ຍົກເລີກບລັອກ",
       "member.password": "ຕັ້ງລະຫັດຜ່ານສະມາຊິກ",
       "settings.activities": "ແກ້ຕັ້ງຄ່າກິດຈະກຳແລກແຕ້ມ",
+      "tournament.settle": "ສະຫຼຸບຜົນທົວນາເມັນ",
+      "tournament.pay": "ຈ່າຍລາງວັນທົວນາເມັນ",
+      "tournament.skip": "ຂ້າມລາງວັນທົວນາເມັນ",
       "deposit.approve": "ອະນຸມັດຝາກ",
       "games.sync": "ຊິງຄ໌ລາຍການເກມ",
       "games.product": "ເປີດ/ປິດຄ່າຍເກມ",

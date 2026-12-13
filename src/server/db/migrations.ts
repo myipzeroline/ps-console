@@ -527,10 +527,50 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE deposits ADD KEY IF NOT EXISTS deposits_txn (gateway_txn_id)",
     ],
   },
+  {
+    version: 21,
+    name: "daily missions and the weekly tournament",
+    statements: [
+      // One row per mission a member claimed on a day: the unique key keeps a mission from paying twice.
+      `CREATE TABLE IF NOT EXISTS member_missions (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        day_key CHAR(10) NOT NULL,
+        mission_id VARCHAR(16) NOT NULL,
+        points INT NOT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY member_missions_once (user_id, day_key, mission_id),
+        KEY member_missions_created (created_at)
+      ) ${T}`,
+      // The tournament ranks a week of daily stats by member: read by day, never the whole table.
+      "ALTER TABLE game_daily_stats ADD KEY IF NOT EXISTS game_daily_stats_day (day_key, user_id, bets)",
+      // A week's places as staff settled them (the prizes as they were then), each paid or skipped once.
+      `CREATE TABLE IF NOT EXISTS tournament_results (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        week_key CHAR(10) NOT NULL,
+        place TINYINT NOT NULL,
+        user_id INT NOT NULL,
+        bets BIGINT NOT NULL,
+        prize BIGINT NOT NULL,
+        turnover_x INT NOT NULL,
+        status ENUM('pending','paid','skipped') NOT NULL DEFAULT 'pending',
+        note VARCHAR(255) NULL,
+        settled_by INT NULL,
+        decided_by INT NULL,
+        decided_at BIGINT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY tournament_results_place (week_key, place),
+        KEY tournament_results_status (status, week_key),
+        KEY tournament_results_user (user_id)
+      ) ${T}`,
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */
 export const APP_TABLES = [
+  "tournament_results",
+  "member_missions",
   "telegram_outbox",
   "bank_notices",
   "payment_events",

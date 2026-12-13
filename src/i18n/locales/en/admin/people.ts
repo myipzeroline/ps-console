@@ -119,6 +119,7 @@ export const people: typeof th = {
       wheel: "Wheel spin",
       checkin: "Daily check-in",
       redeem: "Point redemption",
+      mission: "Daily mission",
     },
   },
   finance: {
@@ -304,6 +305,9 @@ export const people: typeof th = {
       "block.remove": "Lift block",
       "member.password": "Set member password",
       "settings.activities": "Edit point activities",
+      "tournament.settle": "Settled a tournament week",
+      "tournament.pay": "Paid a tournament prize",
+      "tournament.skip": "Skipped a tournament prize",
       "deposit.approve": "Approved deposit",
       "games.sync": "Sync games",
       "games.product": "Turn provider on/off",

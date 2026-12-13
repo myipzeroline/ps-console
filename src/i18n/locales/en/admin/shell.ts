@@ -24,6 +24,7 @@ export const shell: typeof th = {
     banks: "Bank accounts",
     promotions: "Promotions & vouchers",
     activities: "Point activities",
+    tournament: "Tournament",
     banners: "Home banners",
     theme: "Colour theme",
     branding: "Name, logo and meta",

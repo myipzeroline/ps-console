@@ -1,4 +1,4 @@
-import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
+import { addDays, bkkParts, dayKey, dayStartMs } from "@/core/rules/time";
 import type { PointRule } from "./points";
 
 /**
@@ -101,10 +101,12 @@ export interface ActivitySettings {
   checkin: CheckinSettings;
   shop: ShopSettings;
   levels: LevelSettings;
+  missions: MissionSettings;
+  tournament: TournamentSettings;
 }
 
 /**
- * The recommended setup. The wheel, check-in and shop stay off until the owner turns them on; VIP
+ * The recommended setup. The wheel, check-in, shop, daily missions and tournament stay off until the owner turns them on; VIP
  * levels start on, with the tiers the member site has always shown.
  */
 export const DEFAULT_ACTIVITIES: ActivitySettings = {
@@ -150,6 +152,20 @@ export const DEFAULT_ACTIVITIES: ActivitySettings = {
       { name: "Platinum", minBets: 500_000_00, cashbackBp: 800, withdrawDaily: 500_000_00, bonus: 888_00 },
       { name: "Diamond", minBets: 2_000_000_00, cashbackBp: 1000, withdrawDaily: 0, bonus: 2_888_00 },
     ],
+  },
+  missions: {
+    enabled: false,
+    missions: [
+      { id: "deposit", kind: "deposit", target: 300_00, points: 10, active: true },
+      { id: "play", kind: "play", target: 1_000_00, points: 10, active: true },
+      { id: "checkin", kind: "checkin", target: 1, points: 5, active: true },
+    ],
+  },
+  tournament: {
+    enabled: false,
+    prizes: [3_000_00, 2_000_00, 1_000_00, 500_00, 500_00],
+    minBets: 1_000_00,
+    turnoverX: 1,
   },
 };
 
@@ -305,4 +321,106 @@ export function levelsProblem(l: LevelSettings): "tiers" | "names" | "order" | "
   if (l.tiers.some((t) => !whole(t.bonus, 0, 10_000_000_00) || t.bonus % 100 !== 0)) return "bonus";
   if (!whole(l.turnoverX, 0, 50)) return "turnover";
   return null;
+}
+
+/* ---------- daily missions ---------- */
+
+/**
+ * Daily missions: goals a member reaches today for points, claimed one at a time. `deposit`: money
+ * credited today (satang); `play`: pussy888 wagers today (satang, from its reports, which arrive every few
+ * minutes); `checkin`: checked in today (target 1); `spin`: lucky-wheel spins today. A day runs midnight
+ * to midnight, Bangkok time.
+ */
+export const MISSION_KINDS = ["deposit", "play", "checkin", "spin"] as const;
+export type MissionKind = (typeof MISSION_KINDS)[number];
+export const MISSION_MAX = 6;
+export const isMissionKind = (v: unknown): v is MissionKind => (MISSION_KINDS as readonly unknown[]).includes(v);
+
+export interface Mission {
+  /** stays with the mission when staff reorder or delete others */
+  id: string;
+  kind: MissionKind;
+  /** deposit and play: satang; spin: spins; checkin: 1 */
+  target: number;
+  /** points for reaching it */
+  points: number;
+  active: boolean;
+}
+
+export interface MissionSettings {
+  enabled: boolean;
+  missions: Mission[];
+}
+
+export function missionsProblem(m: MissionSettings): "items" | "ids" | "kinds" | "targets" | "points" | "empty" | null {
+  if (!Array.isArray(m.missions) || m.missions.length > MISSION_MAX) return "items";
+  if (m.missions.some((x) => !isShopId(x.id)) || new Set(m.missions.map((x) => x.id)).size !== m.missions.length) return "ids";
+  if (m.missions.some((x) => !isMissionKind(x.kind))) return "kinds";
+  const targetOk = (x: Mission) => (x.kind === "checkin" ? x.target === 1 : x.kind === "spin" ? whole(x.target, 1, 100) : whole(x.target, 1_00, 10_000_000_00));
+  if (m.missions.some((x) => !targetOk(x))) return "targets";
+  if (m.missions.some((x) => !whole(x.points, 1, 100_000))) return "points";
+  if (m.enabled && !m.missions.some((x) => x.active)) return "empty";
+  return null;
+}
+
+/** What a member has done today, the facts each kind of mission is measured by (money in satang). */
+export interface MissionFacts {
+  deposited: number;
+  bets: number;
+  checkedIn: boolean;
+  spins: number;
+}
+
+/** How far a member is with a mission today: progress toward its target (never past it), and whether it is reached. */
+export function missionProgress(m: Pick<Mission, "kind" | "target">, f: MissionFacts): { value: number; done: boolean } {
+  const value = m.kind === "deposit" ? f.deposited : m.kind === "play" ? f.bets : m.kind === "checkin" ? (f.checkedIn ? 1 : 0) : f.spins;
+  return { value: Math.min(value, m.target), done: value >= m.target };
+}
+
+/** The missions members can do now: the active ones whose activity is on (no check-in mission while check-in is off). */
+export const liveMissions = (a: Pick<ActivitySettings, "missions" | "checkin" | "wheel">): Mission[] =>
+  a.missions.enabled ? a.missions.missions.filter((m) => m.active && (m.kind !== "checkin" || a.checkin.enabled) && (m.kind !== "spin" || a.wheel.enabled)) : [];
+
+/* ---------- weekly tournament ---------- */
+
+/**
+ * A weekly race on pussy888 wagers (Monday to Sunday, Bangkok time, from its daily reports). Staff set the
+ * prize for each place; when the week is over, staff check the standings and pay them in the back office
+ * (nothing pays by itself). Prize credit carries a turnover requirement like the other rewards.
+ */
+export const TOURNAMENT_MAX_PRIZES = 10;
+
+export interface TournamentSettings {
+  enabled: boolean;
+  /** satang for 1st, 2nd, …; as many places are paid as there are prizes */
+  prizes: number[];
+  /** a member's wagers in the week must reach this to place (satang) */
+  minBets: number;
+  /** turnover multiple on prize credit */
+  turnoverX: number;
+}
+
+export function tournamentProblem(t: TournamentSettings): "prizes" | "order" | "minimum" | "turnover" | null {
+  if (!Array.isArray(t.prizes) || t.prizes.length < 1 || t.prizes.length > TOURNAMENT_MAX_PRIZES) return "prizes";
+  if (t.prizes.some((p) => !whole(p, 1_00, 10_000_000_00))) return "prizes";
+  if (t.prizes.some((p, i) => i > 0 && p > t.prizes[i - 1])) return "order";
+  if (!whole(t.minBets, 0, 1_000_000_000_00)) return "minimum";
+  if (!whole(t.turnoverX, 0, 50)) return "turnover";
+  return null;
+}
+
+/** The tournament week containing `ms`: its Monday (the week's key), its Sunday, and when it ends. */
+export function tournamentWeek(ms: number): { key: string; last: string; endsAt: number } {
+  const { dow } = bkkParts(ms);
+  const key = addDays(dayKey(ms), -((dow + 6) % 7));
+  return { key, last: addDays(key, 6), endsAt: dayStartMs(addDays(key, 7)) };
+}
+
+/** The places a week's wagers give: the most first, from the minimum only, as many as there are prizes. A tie goes to the earlier member. */
+export function placings<T extends { userId: number; bets: number }>(rows: readonly T[], t: Pick<TournamentSettings, "prizes" | "minBets">): (T & { rank: number; prize: number })[] {
+  return rows
+    .filter((r) => r.bets > 0 && r.bets >= t.minBets)
+    .sort((a, b) => b.bets - a.bets || a.userId - b.userId)
+    .slice(0, t.prizes.length)
+    .map((r, i) => ({ ...r, rank: i + 1, prize: t.prizes[i] }));
 }
