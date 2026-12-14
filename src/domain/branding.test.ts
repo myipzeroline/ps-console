@@ -1,5 +1,16 @@
 import { describe, expect, test } from "vitest";
-import { adminBrandName, applyAdminBranding, applyBranding, cleanBrandText, cleanBranding, DEFAULT_BRANDING, pageOverride, pickText } from "./branding";
+import {
+  adminBrandName,
+  applyAdminBranding,
+  applyBranding,
+  auditText,
+  BRAND_LIMITS,
+  cleanBrandText,
+  cleanBranding,
+  DEFAULT_BRANDING,
+  pageOverride,
+  pickText,
+} from "./branding";
 
 const dict = () => ({ common: { brand: "Old", ok: "OK" }, meta: { tagline: "Tag", description: "Desc", promotions: { title: "Promo" } } });
 const logo = "brand-logo-0123456789abcdef.webp";
@@ -73,5 +84,34 @@ describe("fallback order", () => {
   test("page text only where it was written", () => {
     expect(pageOverride(b, "promotions", "my")).toEqual({ title: "แทงเลย" });
     expect(pageOverride(b, "wallet", "th")).toEqual({});
+  });
+});
+
+describe("the home page's text (shown at the foot of the member site's home page)", () => {
+  test("keeps its paragraphs and headings: Windows line ends become plain ones, a run of blank lines one blank line, and lines lose their outer spaces", () => {
+    const t = cleanBrandText({ homeText: { th: "  ย่อหน้าแรก  \r\n\r\n\r\n\r\n## หัวข้อ \r\n  ย่อหน้าสอง\u0007  \n\n\n", en: " \n \n " } });
+    expect(t.homeText).toEqual({ th: "ย่อหน้าแรก\n\n## หัวข้อ\nย่อหน้าสอง" });
+  });
+
+  test("is cut to its length; its title is cleaned like the other one-line fields", () => {
+    const t = cleanBrandText({
+      homeText: { en: "a".repeat(BRAND_LIMITS.homeText + 50) },
+      homeTitle: { th: `  ${"ก".repeat(BRAND_LIMITS.homeTitle + 10)}  `, en: "   " },
+    });
+    expect(t.homeText.en).toHaveLength(BRAND_LIMITS.homeText);
+    expect(t.homeTitle).toEqual({ th: "ก".repeat(BRAND_LIMITS.homeTitle) });
+  });
+
+  test("is empty until staff write it, so the site shows its own", () => {
+    expect([DEFAULT_BRANDING.homeTitle, DEFAULT_BRANDING.homeText]).toEqual([{}, {}]);
+    expect(cleanBrandText({}).homeText).toEqual({});
+  });
+
+  test("goes into the audit trail by its beginning only, other values as they are", () => {
+    const long = "ข".repeat(1000);
+    expect(auditText(long)).toBe(`${"ข".repeat(300)}… (1000)`);
+    expect(auditText("สั้น")).toBe("สั้น");
+    expect(auditText(5)).toBe(5);
+    expect(auditText(null)).toBeNull();
   });
 });

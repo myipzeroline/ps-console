@@ -9,7 +9,16 @@ export const BRAND_PAGES = ["promotions", "wallet"] as const;
 export type BrandPage = (typeof BRAND_PAGES)[number];
 export const BRAND_SLOTS = ["logo", "adminLogo", "icon", "share"] as const;
 export type BrandSlot = (typeof BRAND_SLOTS)[number];
-export const BRAND_LIMITS = { name: 40, adminName: 40, tagline: 120, description: 300, pageTitle: 70, pageDescription: 300 } as const;
+export const BRAND_LIMITS = {
+  name: 40,
+  adminName: 40,
+  tagline: 120,
+  description: 300,
+  pageTitle: 70,
+  pageDescription: 300,
+  homeTitle: 90,
+  homeText: 3000,
+} as const;
 
 export type Text5 = Partial<Record<Locale, string>>;
 export type PageText = { title?: Text5; description?: Text5 };
@@ -20,6 +29,12 @@ export interface BrandText {
   tagline: Text5;
   description: Text5;
   pages: Partial<Record<BrandPage, PageText>>;
+  /**
+   * The text at the foot of the member site's home page, telling visitors and search engines what the site is:
+   * a heading, then paragraphs (a blank line between them; a line starting "## " is a subheading).
+   */
+  homeTitle: Text5;
+  homeText: Text5;
   /** Hide the name beside the logo, for a logo that already spells it. */
   hideName: boolean;
 }
@@ -33,6 +48,8 @@ export const DEFAULT_BRANDING: Branding = {
   tagline: {},
   description: {},
   pages: {},
+  homeTitle: {},
+  homeText: {},
   hideName: false,
   logo: null,
   adminLogo: null,
@@ -58,6 +75,28 @@ function text5(input: unknown, max: number): Text5 {
   return out;
 }
 
+/** Text in paragraphs: line ends kept (Windows ones made plain), lines trimmed, at most one blank line in a row, no control characters. */
+function paragraphs5(input: unknown, max: number): Text5 {
+  const v = record(input);
+  const out: Text5 = {};
+  for (const lang of LOCALES) {
+    const raw = v[lang];
+    if (typeof raw !== "string") continue;
+    const text = raw
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, "")
+      .split("\n")
+      .map((line) => line.trim())
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, max)
+      .trim();
+    if (text) out[lang] = text;
+  }
+  return out;
+}
+
 const filled = (t: Text5) => Object.keys(t).length > 0;
 
 export function cleanBrandText(input: unknown): BrandText {
@@ -76,6 +115,8 @@ export function cleanBrandText(input: unknown): BrandText {
     tagline: text5(v.tagline, BRAND_LIMITS.tagline),
     description: text5(v.description, BRAND_LIMITS.description),
     pages,
+    homeTitle: text5(v.homeTitle, BRAND_LIMITS.homeTitle),
+    homeText: paragraphs5(v.homeText, BRAND_LIMITS.homeText),
     hideName: !!v.hideName,
   };
 }
@@ -86,6 +127,12 @@ export function cleanBranding(input: unknown): Branding {
   const file = (x: unknown) => (isImageRef(x) && BRAND_FILE.test(x.slice(x.lastIndexOf("/") + 1)) && !x.startsWith("/") ? x : null);
   return { ...cleanBrandText(v), logo: file(v.logo), adminLogo: file(v.adminLogo), icon: file(v.icon), share: file(v.share) };
 }
+
+const AUDIT_CHARS = 300;
+
+/** A value as the audit trail keeps it: a long text by its beginning and its length, so a row stays small. */
+export const auditText = (value: unknown): unknown =>
+  typeof value === "string" && value.length > AUDIT_CHARS ? `${value.slice(0, AUDIT_CHARS)}… (${value.length})` : value;
 
 /** The text written for this language, else the Thai one. */
 export const pickText = (text: Text5 | undefined, lang: Locale): string | undefined => text?.[lang] || text?.th || undefined;

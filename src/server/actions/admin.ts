@@ -18,7 +18,7 @@ import { formatBaht } from "@/core/rules/money";
 import type { Permission } from "@/domain/permissions";
 import { isThemeId } from "@/domain/themes";
 import { avatarOf, isAvatar } from "@/domain/avatar";
-import { cleanBrandText, isBrandSlot, type BrandSlot, type BrandText } from "@/domain/branding";
+import { auditText, cleanBrandText, isBrandSlot, type BrandSlot, type BrandText } from "@/domain/branding";
 import type { ActionResult } from "@/lib/action";
 import { json, q1, run, tx } from "@/server/db";
 import type { RewardSettings, SiteSettings, WalletSettings } from "@/server/catalog";
@@ -891,7 +891,10 @@ async function auditBranding(actorId: number, ip: string | null, before: object,
   const b = flat(before as Record<string, unknown>);
   const a = flat(after as Record<string, unknown>);
   for (const k of Object.keys(b)) if (!(k in a)) a[k] = null;
-  await audit(actorId, "settings.branding", "branding", changes(b, a), Date.now(), ip);
+  const diff = changes(b, a);
+  // The home page's text runs to thousands of characters: kept by its beginning.
+  const short = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, auditText(v)]));
+  await audit(actorId, "settings.branding", "branding", { before: short(diff.before), after: short(diff.after) }, Date.now(), ip);
 }
 
 export async function saveBrandingAction(input: BrandText): Promise<ActionResult> {

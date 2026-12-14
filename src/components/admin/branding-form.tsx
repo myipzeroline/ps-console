@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { BRAND_LIMITS, BRAND_PAGES, BRAND_SLOTS, cleanBrandText, type BrandPage, type BrandSlot, type BrandText, type Branding, type Text5 } from "@/domain/branding";
 import { useI18n } from "@/i18n/client";
 import type { Locale } from "@/i18n/config";
+import { fmt } from "@/i18n/format";
 import type { AnyActionResult } from "@/lib/action";
 import { saveBrandingAction, setBrandImageAction } from "@/server/actions/admin";
 import type { BrandDefaults } from "@/server/data/branding";
@@ -56,10 +57,11 @@ function TextSection({ initial, defaults }: { initial: Branding; defaults: Recor
 
   /** What visitors would see if this field stayed empty. */
   const fallback = (text: Text5 | undefined, builtIn: string) => (lang !== "th" && text?.th?.trim()) || builtIn;
-  const set = (key: "name" | "adminName" | "tagline" | "description", value: string) => setV({ ...v, [key]: { ...v[key], [lang]: value } });
+  const set = (key: "name" | "adminName" | "tagline" | "description" | "homeTitle" | "homeText", value: string) => setV({ ...v, [key]: { ...v[key], [lang]: value } });
   const setPage = (page: BrandPage, key: "title" | "description", value: string) =>
     setV({ ...v, pages: { ...v.pages, [page]: { ...v.pages[page], [key]: { ...v.pages[page]?.[key], [lang]: value } } } });
   const siteName = v.name[lang]?.trim() || fallback(v.name, base.name);
+  const homeText = v.homeText[lang] ?? "";
 
   /** Changed fields as label → "before → after", for the confirmation. */
   const changed = () => {
@@ -77,6 +79,13 @@ function TextSection({ initial, defaults }: { initial: Branding; defaults: Recor
     for (const p of BRAND_PAGES) {
       add(`${bd.pageNames[p]} · ${bd.pageTitle}`, saved.pages[p]?.title, next.pages[p]?.title);
       add(`${bd.pageNames[p]} · ${bd.pageDescription}`, saved.pages[p]?.description, next.pages[p]?.description);
+    }
+    add(`${bd.home} · ${bd.homeTitle}`, saved.homeTitle, next.homeTitle);
+    // The text itself is too long for the confirmation: its length says it changed.
+    for (const l of Object.keys({ ...saved.homeText, ...next.homeText }) as Locale[]) {
+      const a = saved.homeText[l] ?? "";
+      const b = next.homeText[l] ?? "";
+      if (a !== b) rows.push([`${bd.home} · ${bd.homeText} · ${l}`, `${a.length} → ${fmt(bd.chars, { n: b.length, max: BRAND_LIMITS.homeText })}`]);
     }
     if (saved.hideName !== next.hideName) rows.push([bd.hideName, next.hideName ? t.common.on : t.common.off]);
     return { next, rows };
@@ -156,6 +165,49 @@ function TextSection({ initial, defaults }: { initial: Branding; defaults: Recor
             </div>
           </details>
         ))}
+
+        <details className="rounded-control border border-line px-3">
+          <summary className="cursor-pointer py-2.5 text-sm font-medium">{bd.home}</summary>
+          <div className="flex flex-col gap-3 pb-3">
+            <p className="text-xs text-ink-3">{bd.homeHint}</p>
+            <Field label={bd.homeTitle} htmlFor="brand-home-title">
+              <Input
+                id="brand-home-title"
+                maxLength={BRAND_LIMITS.homeTitle}
+                value={v.homeTitle[lang] ?? ""}
+                placeholder={(lang !== "th" && v.homeTitle.th?.trim()) || fmt(base.homeTitle, { brand: siteName })}
+                onChange={(e) => set("homeTitle", e.target.value)}
+              />
+            </Field>
+            <Field label={bd.homeText} htmlFor="brand-home-text" hint={fmt(bd.chars, { n: homeText.length, max: BRAND_LIMITS.homeText })}>
+              <Textarea
+                id="brand-home-text"
+                rows={12}
+                maxLength={BRAND_LIMITS.homeText}
+                value={homeText}
+                placeholder={(lang !== "th" && v.homeText.th?.trim()) || fmt(base.homeText, { brand: siteName })}
+                onChange={(e) => set("homeText", e.target.value)}
+              />
+            </Field>
+            {homeText === "" ? (
+              // Placeholder text can't be edited: put it in the fields to change from there.
+              <Button
+                variant="secondary"
+                size="sm"
+                className="self-start"
+                onClick={() =>
+                  setV({
+                    ...v,
+                    homeTitle: { ...v.homeTitle, [lang]: v.homeTitle[lang] || fmt(base.homeTitle, { brand: siteName }) },
+                    homeText: { ...v.homeText, [lang]: fmt(base.homeText, { brand: siteName }) },
+                  })
+                }
+              >
+                {bd.homeStart}
+              </Button>
+            ) : null}
+          </div>
+        </details>
 
         <label className="inline-flex min-h-8 items-start gap-2 text-sm">
           <input type="checkbox" checked={v.hideName} onChange={(e) => setV({ ...v, hideName: e.target.checked })} className="mt-1 size-4 shrink-0 accent-[var(--color-brand)]" />

@@ -12,6 +12,9 @@ export interface BrandDefaults {
   tagline: string;
   description: string;
   pages: Record<BrandPage, { title: string; description: string }>;
+  /** the home page's own text, with {brand} where the site's name goes */
+  homeTitle: string;
+  homeText: string;
 }
 
 export async function getBrandingPage(): Promise<{ branding: Branding; defaults: Record<Locale, BrandDefaults> }> {
@@ -27,7 +30,10 @@ export async function getBrandingPage(): Promise<{ branding: Branding; defaults:
           return [p, { title: m.title, description: m.description ?? "" }];
         }),
       ) as BrandDefaults["pages"];
-      return [lang, { name: t.common.brand, tagline: t.meta.tagline, description: t.meta.description, pages }] as const;
+      return [
+        lang,
+        { name: t.common.brand, tagline: t.meta.tagline, description: t.meta.description, pages, homeTitle: t.meta.home.title, homeText: t.meta.home.text },
+      ] as const;
     }),
   );
   return { branding: await readBranding(), defaults: Object.fromEntries(entries) as Record<Locale, BrandDefaults> };

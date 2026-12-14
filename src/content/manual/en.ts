@@ -359,7 +359,7 @@ export const manual: Manual = {
           id: "branding",
           href: "/branding",
           title: "Name, logo and meta",
-          what: "The site name, meta text, logo, icon, and the picture shown when a link is shared. Fields left empty keep the system's defaults.",
+          what: "The site name, meta text, the text at the foot of the home page that helps with SEO, logo, icon, and the picture shown when a link is shared. Fields left empty keep the system's defaults.",
         },
         {
           id: "theme",
