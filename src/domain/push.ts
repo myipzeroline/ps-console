@@ -1,0 +1,127 @@
+/**
+ * Phone notifications to members (Web Push): what each one says, in the member site's languages, and the
+ * broadcasts staff send. Pure, so the words and rules are tested without a database or a push service.
+ */
+
+export const PUSH_LANGS = ["th", "en", "km", "lo"] as const;
+export type PushLang = (typeof PUSH_LANGS)[number];
+export type PushKind = "deposit_ok" | "deposit_no" | "withdraw_ok" | "withdraw_no";
+export type PushVars = { amount: number; bonus?: number };
+export interface PushMessage {
+  title: string;
+  body: string;
+  /** the member site's page the notification opens */
+  url: string;
+  /** a newer notification with the same tag replaces the older one on the phone */
+  tag: string;
+}
+
+/** The language a device saved itself in, when the member site has it; Thai otherwise. */
+export const pushLang = (v: string | null | undefined): PushLang => ((PUSH_LANGS as readonly string[]).includes(v ?? "") ? (v as PushLang) : "th");
+
+/** A member site page in that language: "/wallet" → "/lo/wallet", "/" → "/lo". */
+const localized = (lang: PushLang, path: string) => (lang === "th" ? path : `/${lang}${path === "/" ? "" : path}`);
+
+/** Satang as the member site writes baht: 150000 → "฿1,500", 50050 → "฿500.50". */
+const baht = (satang: number) => `฿${(satang / 100).toLocaleString("en-US", { minimumFractionDigits: satang % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
+
+type Words = { title: string; body: string; bodyBonus?: string };
+
+const WORDS: Record<PushKind, Record<PushLang, Words>> = {
+  deposit_ok: {
+    th: { title: "เงินเข้าแล้ว {amount}", body: "ยอดฝากเข้าเกม pussy888 แล้ว เล่นได้เลย", bodyBonus: "ยอดฝากเข้าเกม pussy888 แล้ว พร้อมโบนัส {bonus} เล่นได้เลย" },
+    en: {
+      title: "Deposit credited: {amount}",
+      body: "It's in your pussy888 game. Time to play!",
+      bodyBonus: "It's in your pussy888 game, with a {bonus} bonus. Time to play!",
+    },
+    km: {
+      title: "ប្រាក់ចូលហើយ {amount}",
+      body: "ប្រាក់ដាក់ចូលហ្គេម pussy888 ហើយ លេងបានភ្លាម",
+      bodyBonus: "ប្រាក់ដាក់ចូលហ្គេម pussy888 ហើយ ជាមួយប្រាក់រង្វាន់ {bonus} លេងបានភ្លាម",
+    },
+    lo: { title: "ເງິນເຂົ້າແລ້ວ {amount}", body: "ຍອດຝາກເຂົ້າເກມ pussy888 ແລ້ວ ຫຼິ້ນໄດ້ເລີຍ", bodyBonus: "ຍອດຝາກເຂົ້າເກມ pussy888 ແລ້ວ ພ້ອມໂບນັດ {bonus} ຫຼິ້ນໄດ້ເລີຍ" },
+  },
+  deposit_no: {
+    th: { title: "รายการฝาก {amount} ไม่ผ่าน", body: "แตะเพื่อดูเหตุผลและสิ่งที่ต้องทำในหน้ากระเป๋าเงิน" },
+    en: { title: "Deposit of {amount} not accepted", body: "Tap to see why and what to do, in your wallet." },
+    km: { title: "ការដាក់ប្រាក់ {amount} មិនបានសម្រេច", body: "ប៉ះដើម្បីមើលមូលហេតុ និងអ្វីដែលត្រូវធ្វើក្នុងទំព័រកាបូបប្រាក់" },
+    lo: { title: "ລາຍການຝາກ {amount} ບໍ່ຜ່ານ", body: "ແຕະເພື່ອເບິ່ງເຫດຜົນ ແລະ ສິ່ງທີ່ຕ້ອງເຮັດໃນໜ້າກະເປົາເງິນ" },
+  },
+  withdraw_ok: {
+    th: { title: "ถอนสำเร็จ {amount}", body: "โอนเข้าบัญชีของคุณแล้ว" },
+    en: { title: "Withdrawal paid: {amount}", body: "It's on its way to your bank account." },
+    km: { title: "ដកប្រាក់បានសម្រេច {amount}", body: "បានផ្ទេរចូលគណនីរបស់អ្នកហើយ" },
+    lo: { title: "ຖອນສຳເລັດ {amount}", body: "ໂອນເຂົ້າບັນຊີຂອງທ່ານແລ້ວ" },
+  },
+  withdraw_no: {
+    th: { title: "คำขอถอน {amount} ไม่ผ่าน", body: "ยอดเงินคืนเข้ากระเป๋าแล้ว แตะเพื่อดูเหตุผล" },
+    en: { title: "Withdrawal of {amount} not paid", body: "The money is back in your wallet. Tap to see why." },
+    km: { title: "សំណើដកប្រាក់ {amount} មិនបានសម្រេច", body: "ប្រាក់ត្រឡប់ចូលកាបូបវិញហើយ ប៉ះដើម្បីមើលមូលហេតុ" },
+    lo: { title: "ຄຳຂໍຖອນ {amount} ບໍ່ຜ່ານ", body: "ເງິນຄືນເຂົ້າກະເປົາແລ້ວ ແຕະເພື່ອເບິ່ງເຫດຜົນ" },
+  },
+};
+
+const PAGE: Record<PushKind, string> = { deposit_ok: "/", deposit_no: "/wallet", withdraw_ok: "/wallet", withdraw_no: "/wallet" };
+const TAG: Record<PushKind, string> = { deposit_ok: "deposit", deposit_no: "deposit", withdraw_ok: "withdraw", withdraw_no: "withdraw" };
+
+export function pushMessage(kind: PushKind, vars: PushVars, lang: PushLang): PushMessage {
+  const w = WORDS[kind][lang];
+  const fill = (s: string) => s.replace("{amount}", baht(vars.amount)).replace("{bonus}", baht(vars.bonus ?? 0));
+  return { title: fill(w.title), body: fill(vars.bonus && w.bodyBonus ? w.bodyBonus : w.body), url: localized(lang, PAGE[kind]), tag: TAG[kind] };
+}
+
+/* ---------- broadcasts ---------- */
+
+export type Audience = { kind: "all" } | { kind: "away"; days: number };
+
+/** "all", or "away:14" (members whose last credited deposit is at least 14 days old). */
+export function parseAudience(v: unknown): Audience | null {
+  if (v === "all") return { kind: "all" };
+  const m = typeof v === "string" ? /^away:(\d{1,3})$/.exec(v) : null;
+  const days = m ? Number(m[1]) : 0;
+  return days >= 1 && days <= 365 ? { kind: "away", days } : null;
+}
+
+export const audienceKey = (a: Audience) => (a.kind === "all" ? "all" : `away:${a.days}`);
+
+/** The member site pages a broadcast may open: its own, never an address typed in. */
+export const BROADCAST_LINKS = ["/", "/promotions", "/wallet#deposit", "/#activities"] as const;
+export type BroadcastLink = (typeof BROADCAST_LINKS)[number];
+
+export const BROADCAST_LIMITS = { title: 60, body: 180 } as const;
+
+export type BroadcastTexts = Partial<Record<PushLang, { title: string; body: string }>>;
+export type CleanBroadcast = { ok: true; texts: BroadcastTexts; link: BroadcastLink; audience: Audience } | { ok: false; error: "text" | "link" | "audience" };
+
+const line = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
+
+/** Thai is required (it stands in for any language left empty); other languages count when both lines are written. */
+export function cleanBroadcast(input: { texts?: unknown; link?: unknown; audience?: unknown }): CleanBroadcast {
+  const raw = typeof input.texts === "object" && input.texts !== null ? (input.texts as Record<string, { title?: unknown; body?: unknown } | undefined>) : {};
+  const texts: BroadcastTexts = {};
+  for (const lang of PUSH_LANGS) {
+    const title = line(raw[lang]?.title, BROADCAST_LIMITS.title);
+    const body = line(raw[lang]?.body, BROADCAST_LIMITS.body);
+    if (title && body) texts[lang] = { title, body };
+  }
+  if (!texts.th) return { ok: false, error: "text" };
+  if (!(BROADCAST_LINKS as readonly unknown[]).includes(input.link)) return { ok: false, error: "link" };
+  const audience = parseAudience(input.audience);
+  if (!audience) return { ok: false, error: "audience" };
+  return { ok: true, texts, link: input.link as BroadcastLink, audience };
+}
+
+/** A broadcast in one device's language, Thai where that language was left empty. */
+export function broadcastMessage(id: number, texts: BroadcastTexts, link: string, lang: PushLang): PushMessage {
+  const words = texts[lang] ?? texts.th ?? { title: "", body: "" };
+  const [path, hash] = link.split("#");
+  return { ...words, url: `${localized(lang, path || "/")}${hash ? `#${hash}` : ""}`, tag: `b${id}` };
+}
+
+/* ---------- retries ---------- */
+
+export const PUSH_GIVE_UP_AFTER = 8;
+
+/** 1, 2, 4, 8 … minutes, at most an hour. */
+export const pushRetryDelay = (attempts: number) => Math.min(60 * 60_000, 60_000 * 2 ** Math.max(0, attempts - 1));

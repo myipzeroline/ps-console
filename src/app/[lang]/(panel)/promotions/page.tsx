@@ -42,6 +42,7 @@ async function PromoBody() {
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {p.title}
                   {p.active ? <Badge tone="success">{pr.on}</Badge> : <Badge tone="outline">{pr.off}</Badge>}
+                  {p.away_days > 0 && <Badge tone="brand">{fmt(pr.awayTerm, { n: p.away_days })}</Badge>}
                 </p>
                 <p className="text-sm text-ink-2">{p.summary}</p>
                 {p.bonus_percent > 0 && (

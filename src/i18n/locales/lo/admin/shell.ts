@@ -44,6 +44,7 @@ export const shell: typeof th = {
     bankList: "ລາຍຊື່ທະນາຄານ",
     telegram: "ແຈ້ງເຕືອນ Telegram",
     ticker: "ແຖບຂໍ້ຄວາມເລື່ອນ",
+    push: "ແຈ້ງເຕືອນມືຖື",
     manual: "ຄູ່ມືການນຳໃຊ້",
   },
   denied: {

@@ -316,6 +316,8 @@ export async function getAdminContent() {
       min_deposit: number;
       turnover_x: number;
       once_per_user: number;
+      /** migration 23 */
+      away_days?: number;
       active: number;
       sort: number;
       i18n: string | null;
@@ -325,7 +327,10 @@ export async function getAdminContent() {
       "SELECT * FROM vouchers ORDER BY created_at DESC LIMIT 200",
     ),
   ]);
-  return { promotions: promotions.map(({ i18n, ...p }) => ({ ...p, i18n: json.parse<Record<string, Record<string, string>>>(i18n, {}) })), vouchers };
+  return {
+    promotions: promotions.map(({ i18n, ...p }) => ({ ...p, away_days: Number(p.away_days ?? 0), i18n: json.parse<Record<string, Record<string, string>>>(i18n, {}) })),
+    vouchers,
+  };
 }
 
 /** The member site's lobby games (and whether new pictures go to the CDN). */

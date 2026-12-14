@@ -345,6 +345,8 @@ type Promo = {
   min_deposit: number;
   turnover_x: number;
   once_per_user: number;
+  /** only for members who haven't deposited in this many days; 0 for everyone */
+  away_days?: number;
   active: number;
   i18n?: Translations<"title" | "summary" | "details">;
   /** picture reference (domain/media-ref), shown on the member site's promotions page */
@@ -372,12 +374,14 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
     minDeposit: String((promo?.min_deposit ?? 0) / 100),
     turnoverX: String(promo?.turnover_x ?? 0),
     oncePerUser: promo ? promo.once_per_user === 1 : true,
+    awayDays: String(promo?.away_days ?? 0),
     active: promo ? promo.active === 1 : true,
   }));
   const value = (k: "title" | "summary" | "details") => (lang === "th" ? v[k] : (tr[lang]?.[k] ?? ""));
   const text = (k: "title" | "summary" | "details") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     lang === "th" ? setV({ ...v, [k]: e.target.value }) : setTr({ ...tr, [lang]: { ...tr[lang], [k]: e.target.value } });
   const hint = (k: "title" | "summary" | "details") => (lang === "th" ? undefined : v[k]);
+  const awayDays = Math.max(0, Math.floor(Number(v.awayDays) || 0));
   const numField = (k: "bonusPercent" | "maxBonus" | "minDeposit" | "turnoverX", label: string) => (
     <label className="flex flex-col gap-1 text-sm">
       <span className="text-xs text-ink-3">{label}</span>
@@ -413,6 +417,7 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
                   [pr.minDeposit, money(toSatang(v.minDeposit) ?? 0)],
                   [pr.turnover, String(Number(v.turnoverX) || 0)],
                   [pr.oncePerUser, v.oncePerUser ? t.common.yes : t.common.no],
+                  [pr.awayDays, awayDays > 0 ? fmt(pr.awayTerm, { n: awayDays }) : pr.everyone],
                   [pr.active, v.active ? t.common.on : t.common.off],
                 ],
               });
@@ -425,6 +430,7 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
                     maxBonus: Number(v.maxBonus),
                     minDeposit: Number(v.minDeposit),
                     turnoverX: Number(v.turnoverX),
+                    awayDays,
                     i18n: tr,
                   });
                   if (!saved.ok || (!file && !dropImage)) return saved;
@@ -526,6 +532,22 @@ export function PromoEditor({ promo }: { promo: Promo | null }) {
               className="size-4 accent-[var(--color-brand)]"
             />{" "}
             {pr.oncePerUser}
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-xs text-ink-3">{pr.awayDays}</span>
+            <span className="flex items-center gap-2">
+              <input
+                inputMode="numeric"
+                value={v.awayDays}
+                onChange={(e) => setV({ ...v, awayDays: e.target.value.replace(/\D/g, "").slice(0, 3) })}
+                aria-describedby="promo-away-hint"
+                className={`${box} tnum w-24 text-right`}
+              />
+              <span className="text-sm text-ink-2">{pr.days}</span>
+            </span>
+            <span id="promo-away-hint" className="text-xs text-ink-3">
+              {pr.awayHint}
+            </span>
           </label>
           <label className="inline-flex items-center gap-2 text-sm">
             <input

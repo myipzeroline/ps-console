@@ -277,7 +277,7 @@ export const manual: Manual = {
           title: "Promotions & vouchers",
           what: "Create deposit bonus promotions and credit vouchers.",
           steps: [
-            "Promotions: set the name, bonus %, maximum bonus, minimum deposit, turnover, and whether it can be claimed only once per account. Members pick a promotion when they create a deposit.",
+            "Promotions: set the name, bonus %, maximum bonus, minimum deposit, turnover, and whether it can be claimed only once per account. Members pick a promotion when they create a deposit. Put a number of days in the field for members who haven't deposited, to make a welcome-back offer: the member site's home page invites the members who qualify by itself.",
             "Vouchers: set the code, the value, how many times it can be used, and when it expires.",
           ],
           careful: [
@@ -306,6 +306,17 @@ export const manual: Manual = {
           href: "/ticker",
           title: "Ticker",
           what: "The strip that scrolls under the home-page banners. It shows real activity by itself with phone numbers masked, and you can add the team's own announcements.",
+        },
+        {
+          id: "push",
+          href: "/push",
+          title: "Phone notifications",
+          what: "Messages that pop up on the phones of members who turned notifications on. The system sends them when money comes in, a withdrawal is paid, or a request is turned down, and the team can send news to everyone or only to members who haven't deposited in a while.",
+          steps: [
+            "Write the Thai heading and message (other languages are optional), choose the page a tap opens, and who it goes to.",
+            "Check the phone preview and how many members it reaches, then press “Send notification”. Progress shows in the list below.",
+          ],
+          careful: ["Send only what's useful to members: those who get too many turn notifications off."],
         },
       ],
     },

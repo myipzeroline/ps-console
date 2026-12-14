@@ -8,6 +8,8 @@ import { bankMove, payoutAccounts } from "./banks";
 import { move } from "./wallet";
 import { awardPoints } from "./points";
 import { canPayByHand, canRefund, leftToPay } from "@/domain/withdrawals";
+import { isComeback } from "@/domain/comeback";
+import { queuePush } from "./push";
 
 export interface ReceivingAccount {
   bank: string;
@@ -80,9 +82,25 @@ interface PromotionRow {
   turnover_x: number;
   once_per_user: number;
   active: number;
+  /** migration 23: only for members who haven't deposited in this many days (0: everyone) */
+  away_days?: number;
 }
 
-async function promotionProblem(userId: number, promotionId: number, amount: number): Promise<string | null> {
+/** When the member's last credited deposit was, other than `exceptId` (null: never). */
+export async function lastDepositAt(userId: number, exceptId = 0): Promise<number | null> {
+  const r = await q1<{ at: number | null }>(
+    "SELECT MAX(COALESCE(reviewed_at, created_at)) AS at FROM deposits WHERE user_id = ? AND status = 'approved' AND id <> ?",
+    userId,
+    exceptId,
+  );
+  return r?.at === null || r?.at === undefined ? null : Number(r.at);
+}
+
+/**
+ * Why the promotion can't go with this deposit, or null. `deposit`: the deposit being credited, judged as of
+ * when the member made it (a member who was away then still is, however long staff take to check it).
+ */
+async function promotionProblem(userId: number, promotionId: number, amount: number, deposit?: { id: number; createdAt: number }): Promise<string | null> {
   const e = await errorsT();
   const p = await q1<PromotionRow>("SELECT * FROM promotions WHERE id = ?", promotionId);
   if (!p || !p.active) return e.wallet.promoClosed;
@@ -91,6 +109,8 @@ async function promotionProblem(userId: number, promotionId: number, amount: num
   if (p.once_per_user && (await q1("SELECT 1 FROM promotion_claims WHERE user_id = ? AND promotion_id = ?", userId, promotionId))) {
     return e.wallet.promoUsed;
   }
+  const away = Number(p.away_days ?? 0);
+  if (away > 0 && !isComeback(await lastDepositAt(userId, deposit?.id), deposit?.createdAt ?? Date.now(), away)) return fmt(e.wallet.promoAway, { days: away });
   return null;
 }
 
@@ -125,7 +145,7 @@ export async function approveDeposit(
     if (d.bank_account_id) await bankMove(Number(d.bank_account_id), d.amount, "deposit", ref, null, actorId, now);
 
     let bonus = 0;
-    if (d.promotion_id !== null && !(await promotionProblem(d.user_id, d.promotion_id, d.amount))) {
+    if (d.promotion_id !== null && !(await promotionProblem(d.user_id, d.promotion_id, d.amount, { id: d.id, createdAt: d.created_at }))) {
       const p = (await q1<PromotionRow>("SELECT * FROM promotions WHERE id = ?", d.promotion_id))!;
       bonus = Math.floor((d.amount * p.bonus_percent) / 100);
       if (p.max_bonus > 0) bonus = Math.min(bonus, p.max_bonus);
@@ -144,6 +164,7 @@ export async function approveDeposit(
     }
     await run("UPDATE users SET first_deposit_at = ? WHERE id = ? AND first_deposit_at IS NULL", now, d.user_id);
     await run("UPDATE deposits SET status = 'approved', bonus = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?", bonus, now, actorId, depositId);
+    await queuePush(d.user_id, "deposit_ok", { amount: d.amount, bonus }, `deposit_ok:${depositId}`, now);
     if (actorId !== null) await audit(actorId, "deposit.approve", `deposit:${depositId}`, { amount: d.amount, bonus, bankAccount: d.bank_account_id }, now, ip);
     return { ok: true as const };
   });
@@ -168,6 +189,8 @@ export async function rejectDeposit(
       )
     ).changes;
     if (!changed) return { ok: false as const, error: e.wallet.alreadyProcessed };
+    const d = await q1<{ user_id: number; amount: number }>("SELECT user_id, amount FROM deposits WHERE id = ?", depositId);
+    if (d) await queuePush(Number(d.user_id), "deposit_no", { amount: Number(d.amount) }, `deposit_no:${depositId}`, now);
     await audit(actorId, "deposit.reject", `deposit:${depositId}`, { note }, now, ip);
     return { ok: true as const };
   });
@@ -246,6 +269,7 @@ export async function approveWithdrawal(
       id,
     );
     if (paidFromId !== null) await bankMove(paidFromId, -owed, "withdrawal", `WD${String(id).padStart(6, "0")}`, null, actorId, now);
+    await queuePush(Number(w.user_id), "withdraw_ok", { amount: Number(w.amount) }, `withdraw_ok:${id}`, now);
     await audit(actorId, "withdraw.approve", `withdrawal:${id}`, { amount: w.amount, paidByHand: owed, paidFrom: paidFromId, transferRef, slip: proof.slip }, now, ip);
     return { ok: true as const };
   });
@@ -273,6 +297,7 @@ export async function rejectWithdrawal(id: number, actorId: number, note: string
       now,
       actorId,
     });
+    await queuePush(Number(w.user_id), "withdraw_no", { amount: Number(w.amount) }, `withdraw_no:${id}`, now);
     await audit(actorId, "withdraw.reject", `withdrawal:${id}`, { note }, now, ip);
     return { ok: true as const };
   });

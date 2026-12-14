@@ -52,6 +52,8 @@ import { dismissNotice, linkNotice } from "@/server/services/bank-notices";
 import { retryTelegram, saveTelegram, testTelegram, type TelegramInput } from "@/server/services/telegram";
 import { sendWithdrawalToGateway } from "@/server/services/payouts";
 import { agentCovers, agentView, type AgentView } from "@/server/services/agent-credit";
+import { cleanBroadcast, parseAudience } from "@/domain/push";
+import { audienceSize, cancelBroadcast, createBroadcast, pushConfig } from "@/server/services/push";
 import { archiveGateway, checkGateway, renewGatewayToken, saveGateway, setGatewayLogo, type GatewaySaveError } from "@/server/services/payment-gateways";
 
 const done = (message: string): ActionResult => {
@@ -386,6 +388,35 @@ export async function retryTelegramAction(): Promise<ActionResult> {
   return done(fmt(g.e.admin.telegramRetried, { n }));
 }
 
+/* ---------- phone notifications (broadcasts) ---------- */
+
+/** Members a broadcast to `audience` ("all" or "away:14") would reach now. */
+export async function pushAudienceAction(audience: unknown): Promise<ActionResult<{ members: number }>> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  const a = parseAudience(audience);
+  if (!a) return { ok: false, error: g.e.generic.invalid };
+  return { ok: true, data: { members: await audienceSize(a) } };
+}
+
+export async function sendBroadcastAction(input: unknown): Promise<ActionResult> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!pushConfig()) return { ok: false, error: g.e.admin.pushNotReady };
+  if (!limitLocal(`push-broadcast:${g.viewer.id}`, 3, 10 * 60_000).ok) return { ok: false, error: g.e.generic.tooFast };
+  const b = cleanBroadcast(typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {});
+  if (!b.ok) return { ok: false, error: b.error === "text" ? g.e.admin.pushTextRequired : g.e.generic.invalid };
+  await createBroadcast({ id: g.viewer.id, ip: g.ip }, b);
+  return done(g.e.admin.pushQueued);
+}
+
+export async function cancelBroadcastAction(id: number): Promise<ActionResult> {
+  const g = await gate("promotions.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isId(id) || !(await cancelBroadcast(id, { id: g.viewer.id, ip: g.ip }))) return { ok: false, error: g.e.wallet.alreadyProcessed };
+  return done(g.e.admin.pushCancelled);
+}
+
 export async function archiveBankAccountAction(id: number): Promise<ActionResult> {
   const g = await gate("banks.manage");
   if ("refusal" in g) return g.refusal;
@@ -662,6 +693,8 @@ const promoSchema = z.object({
   minDeposit: z.number().min(0).max(1_000_000),
   turnoverX: z.number().int().min(0).max(50),
   oncePerUser: z.boolean(),
+  /** only for members who haven't deposited in this many days; 0 for everyone */
+  awayDays: z.number().int().min(0).max(365).default(0),
   active: z.boolean(),
   i18n: z.unknown().optional(),
 });
@@ -684,6 +717,7 @@ export async function savePromotionAction(id: number | null, input: unknown): Pr
     Math.round(v.minDeposit * 100),
     v.turnoverX,
     v.oncePerUser ? 1 : 0,
+    v.awayDays,
     v.active ? 1 : 0,
     translations,
   ] as const;
@@ -691,7 +725,7 @@ export async function savePromotionAction(id: number | null, input: unknown): Pr
   if (id === null) {
     promoId = (
       await run(
-        "INSERT INTO promotions (title, summary, details, bonus_percent, max_bonus, min_deposit, turnover_x, once_per_user, active, i18n, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 99, ?)",
+        "INSERT INTO promotions (title, summary, details, bonus_percent, max_bonus, min_deposit, turnover_x, once_per_user, away_days, active, i18n, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 99, ?)",
         ...values,
         Date.now(),
       )
@@ -699,7 +733,7 @@ export async function savePromotionAction(id: number | null, input: unknown): Pr
   } else {
     if (!isId(id)) return { ok: false, error: g.e.admin.promoNotFound };
     await run(
-      "UPDATE promotions SET title = ?, summary = ?, details = ?, bonus_percent = ?, max_bonus = ?, min_deposit = ?, turnover_x = ?, once_per_user = ?, active = ?, i18n = ? WHERE id = ?",
+      "UPDATE promotions SET title = ?, summary = ?, details = ?, bonus_percent = ?, max_bonus = ?, min_deposit = ?, turnover_x = ?, once_per_user = ?, away_days = ?, active = ?, i18n = ? WHERE id = ?",
       ...values,
       id,
     );

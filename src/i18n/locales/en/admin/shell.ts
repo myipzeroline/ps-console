@@ -44,6 +44,7 @@ export const shell: typeof th = {
     bankList: "Bank list",
     telegram: "Telegram alerts",
     ticker: "Ticker",
+    push: "Phone notifications",
     manual: "User guide",
   },
   denied: {

@@ -44,6 +44,7 @@ export const shell: typeof th = {
     bankList: "ဘဏ်စာရင်း",
     telegram: "Telegram အသိပေးချက်",
     ticker: "ရွေ့လျားစာတန်း",
+    push: "ဖုန်းအသိပေးချက်",
     manual: "အသုံးပြုနည်းလမ်းညွှန်",
   },
   denied: {

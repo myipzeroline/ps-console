@@ -43,6 +43,7 @@ export const shell = {
     bankList: "รายชื่อธนาคาร",
     telegram: "แจ้งเตือน Telegram",
     ticker: "แถบข้อความเลื่อน",
+    push: "แจ้งเตือนมือถือ",
     manual: "คู่มือการใช้งาน",
   },
   denied: {

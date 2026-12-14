@@ -15,6 +15,7 @@ import { processPaymentEvents, reconcileGatewayDeposits } from "./payments";
 import { processPayoutEvents, reconcilePayouts } from "./payouts";
 import { matchBankNotices, readBankMessages, releaseHeldAmounts } from "./bank-notices";
 import { sendTelegramTick } from "./telegram";
+import { pushWaiting, sendBroadcastTick, sendPushTick } from "./push";
 
 /**
  * Background work: expire deposits, credit deposits paid through a payment gateway or matched from the banks'
@@ -36,6 +37,7 @@ type State = {
   paying?: boolean;
   banking?: boolean;
   telegramming?: boolean;
+  pushing?: boolean;
 };
 const state = ((globalThis as unknown as { __pussymobiScheduler?: State }).__pussymobiScheduler ??= {
   lastTick: 0,
@@ -49,6 +51,7 @@ const GAME_LOCK = "pussymobi-admin:game";
 const PAY_LOCK = "pussymobi-admin:payments";
 const BANK_LOCK = "pussymobi-admin:bank-notices";
 const TELEGRAM_LOCK = "pussymobi-admin:telegram";
+const PUSH_LOCK = "pussymobi-admin:push";
 /** Set SCHEDULER=off to run this instance without background work. */
 export const schedulerEnabled = () => process.env.SCHEDULER !== "off";
 
@@ -113,6 +116,27 @@ export async function tick(now = Date.now()) {
   // Catch up on bank messages of the last two days (a LINE connection that was down), and Telegram.
   void bankTick(now).catch((error) => console.error("[scheduler] bank notices", error));
   void telegramTick(now).catch((error) => console.error("[scheduler] telegram", error));
+  void pushTick(now).catch((error) => console.error("[scheduler] push", error));
+}
+
+/** Members' phone notifications and staff broadcasts; under their own lock, so a slow push service holds up nothing else. */
+export async function pushTick(now = Date.now()) {
+  if (state.pushing) return;
+  state.pushing = true;
+  try {
+    await withLock(PUSH_LOCK, async () => {
+      await job("push notifications", () => tolerateMissingTable(() => sendPushTick(now), 0));
+      await job("push broadcast", () => tolerateMissingTable(() => sendBroadcastTick(now), 0));
+    });
+  } finally {
+    state.pushing = false;
+  }
+}
+
+/** Between ticks: a notification due or a broadcast going out is sent within seconds. */
+export async function pushWatch(now = Date.now()) {
+  if (state.pushing) return;
+  if (await pushWaiting(now)) void pushTick(now).catch((error) => console.error("[scheduler] push", error));
 }
 
 /** Bank notifications from LINE: read the new messages, then match notices to deposits (crediting them). */
@@ -247,6 +271,7 @@ export function startScheduler() {
     state.payTimer = setInterval(() => {
       paymentWatch().catch((error) => console.error("[scheduler] payment watch failed", error));
       bankWatch().catch((error) => console.error("[scheduler] bank watch failed", error));
+      pushWatch().catch((error) => console.error("[scheduler] push watch failed", error));
     }, PAY_WATCH_MS);
     state.payTimer.unref?.();
     tick().catch((error) => console.error("[scheduler] first tick failed", error));

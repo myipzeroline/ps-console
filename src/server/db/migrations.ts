@@ -577,10 +577,75 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE withdrawals ADD KEY IF NOT EXISTS withdrawals_created (created_at)",
     ],
   },
+  {
+    version: 23,
+    name: "promotions for members coming back",
+    statements: [
+      // A promotion only for members who haven't deposited in this many days (0: for everyone). The member's last
+      // credited deposit is read by member (deposits by user and status), so no new index is needed.
+      "ALTER TABLE promotions ADD COLUMN IF NOT EXISTS away_days INT NOT NULL DEFAULT 0",
+    ],
+  },
+  {
+    version: 24,
+    name: "phone notifications",
+    statements: [
+      // Each device where a member turned notifications on (the member site writes these): the push service's
+      // address for it and the keys to encrypt for it. ASCII, so the whole address fits in the unique key.
+      `CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        endpoint VARCHAR(700) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        p256dh VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        auth VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        locale VARCHAR(5) NOT NULL DEFAULT 'th',
+        user_agent VARCHAR(255) NULL,
+        failures INT NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        UNIQUE KEY push_subscriptions_endpoint (endpoint),
+        KEY push_subscriptions_user (user_id)
+      ) ${T}`,
+      // A member's notification, queued with the money decision it tells of; the scheduler sends it.
+      `CREATE TABLE IF NOT EXISTS push_outbox (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        kind VARCHAR(24) NOT NULL,
+        dedupe VARCHAR(80) NOT NULL,
+        vars VARCHAR(255) NOT NULL,
+        status ENUM('pending','sent','failed') NOT NULL DEFAULT 'pending',
+        attempts INT NOT NULL DEFAULT 0,
+        next_at BIGINT NOT NULL,
+        created_at BIGINT NOT NULL,
+        sent_at BIGINT NULL,
+        error VARCHAR(255) NULL,
+        UNIQUE KEY push_outbox_dedupe (dedupe),
+        KEY push_outbox_due (status, next_at)
+      ) ${T}`,
+      // What staff sent to everyone (or to members away a while), sent in batches by subscription id.
+      `CREATE TABLE IF NOT EXISTS push_broadcasts (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        texts TEXT NOT NULL,
+        link VARCHAR(64) NOT NULL,
+        audience VARCHAR(20) NOT NULL,
+        status ENUM('sending','done','cancelled') NOT NULL DEFAULT 'sending',
+        cursor_id BIGINT NOT NULL DEFAULT 0,
+        sent INT NOT NULL DEFAULT 0,
+        failed INT NOT NULL DEFAULT 0,
+        created_by INT NOT NULL,
+        created_at BIGINT NOT NULL,
+        finished_at BIGINT NULL,
+        KEY push_broadcasts_status (status, id)
+      ) ${T}`,
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */
 export const APP_TABLES = [
+  "push_broadcasts",
+  "push_outbox",
+  "push_subscriptions",
   "tournament_results",
   "member_missions",
   "telegram_outbox",

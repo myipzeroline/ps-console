@@ -5,6 +5,7 @@ import { q, q1, run, tx } from "@/server/db";
 import { activeGateways, gatewayById, servesMember, type Gateway } from "@/server/payments/gateways";
 import { providerOf, type Payout } from "@/server/payments/providers";
 import { audit } from "./audit";
+import { queuePush } from "./push";
 
 /**
  * Withdrawals paid through a payment gateway (staff press "send through the gateway"). The payout's
@@ -118,6 +119,7 @@ export async function applyPayout(w: PayoutRow, payout: Payout, now: number): Pr
   if (step === "paid") {
     const changed = (await run(`UPDATE withdrawals SET status = 'approved', reviewed_at = ?, reviewed_by = ?, ${fields} WHERE id = ? AND status = 'pending'`, now, actorId, ...values, w.id)).changes;
     if (changed && actorId) await audit(actorId, "withdraw.approve", `withdrawal:${w.id}`, { amount: Number(w.amount), by: "gateway", ref: w.payout_ref, txn: payout.txnId, fee: payout.fee }, now, null);
+    if (changed) await queuePush(Number(w.user_id), "withdraw_ok", { amount: Number(w.amount) }, `withdraw_ok:${w.id}`, now);
     return "paid";
   }
   if (step === "unpaid") {
