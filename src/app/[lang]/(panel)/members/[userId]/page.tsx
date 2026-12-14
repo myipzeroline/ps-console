@@ -6,6 +6,7 @@ import { MemberCloseForm, MemberEditForm, MemberPasswordForm, MemberStatusForm }
 import { MemberBlockForm, MemberUnblockForm } from "@/components/admin/blocklist";
 import { GameAccountTools } from "@/components/admin/game-account";
 import { MemberAdjust } from "@/components/admin/member-adjust";
+import { MemberEditList } from "@/components/admin/member-edit-list";
 import { ModalButton } from "@/components/admin/modal-button";
 import { Figure, Table, Td, Th } from "@/components/admin/ui";
 import { CopyButton } from "@/components/ui/action-button";
@@ -258,6 +259,16 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
                 <Money satang={totals.withdrawals} />
               </InfoRow>
               <InfoRow label={mb.firstDeposit}>{time(user.first_deposit_at)}</InfoRow>
+              <InfoRow label={mb.lastChange}>
+                {data.lastChange ? (
+                  <>
+                    {time(data.lastChange.at)}
+                    <span className="text-ink-3"> · {data.lastChange.by ? fmt(mm.byStaff, { name: data.lastChange.by }) : mm.bySelf}</span>
+                  </>
+                ) : (
+                  "-"
+                )}
+              </InfoRow>
               <InfoRow label={mb.lastLogin}>{time(user.last_login_at)}</InfoRow>
               <InfoRow label={mb.lastIp}>
                 <span className="tnum break-all">{user.last_ip ?? "-"}</span>
@@ -280,6 +291,9 @@ async function MemberBody({ params }: Pick<PageProps<"/[lang]/members/[userId]">
       <section aria-labelledby="history">
         <SectionTitle id="history">{mb.history}</SectionTitle>
         <div className="flex flex-wrap gap-2">
+          <ModalButton size="lg" label={<HistoryLabel text={mb.histEdits} count={data.edits.length} limit={30} />} title={mb.editHistory} description={mb.editHint}>
+            <MemberEditList edits={data.edits} lang={lang} t={d} />
+          </ModalButton>
           <ModalButton
             size="lg"
             label={<HistoryLabel text={ga.account.transfers} count={data.transfers.length} limit={20} />}

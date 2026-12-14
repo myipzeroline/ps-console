@@ -30,7 +30,7 @@ import { revokeAllMemberSessions } from "@/server/services/member-sessions";
 import { deleteBanner, moveBanner, saveBanner, setBannerImage } from "@/server/services/banners";
 import { adjustBankAccount, archiveBankAccount, saveBankAccount, type BankAccountInput, type BankError } from "@/server/services/banks";
 import { approveDeposit, approveWithdrawal, pendingCounts, rejectDeposit, rejectWithdrawal } from "@/server/services/finance";
-import { closeMember, reopenMember, updateMember, type MemberEdit, type MemberEditError } from "@/server/services/members";
+import { closeMember, reopenMember, touchMember, updateMember, type MemberEdit, type MemberEditError } from "@/server/services/members";
 import { limitLocal } from "@/server/services/ratelimit";
 import { saveActivity } from "@/server/services/activity-settings";
 import { getSettings, setSetting } from "@/server/services/settings";
@@ -188,6 +188,7 @@ export async function setMemberStatusAction(userId: number, status: "active" | "
   // A closed account only reopens through reopenMemberAction (members.delete), never through suspend/activate.
   const changed = (await run("UPDATE users SET status = ? WHERE id = ? AND role = 'member' AND status <> 'closed'", status, userId)).changes;
   if (!changed) return { ok: false, error: g.e.admin.memberNotFound };
+  await touchMember(userId, g.viewer.id);
   if (status === "suspended") await revokeAllMemberSessions(userId);
   // A suspended member cannot play either: their pussy888 account is locked with them (best effort).
   const locked = pussy888Ready() ? await setGameAccountEnabled(userId, status === "active") : { ok: false as const, error: "none" as const };
@@ -203,6 +204,7 @@ export async function resetMemberPasswordAction(userId: number, password: string
   if (typeof password !== "string" || password.length < 8 || password.length > 64) return { ok: false, error: g.e.admin.passwordShort };
   const changed = (await run("UPDATE users SET password_hash = ? WHERE id = ? AND role = 'member'", await hashPassword(password), userId)).changes;
   if (!changed) return { ok: false, error: g.e.admin.memberNotFound };
+  await touchMember(userId, g.viewer.id);
   await revokeAllMemberSessions(userId);
   await audit(g.viewer.id, "member.password", `user:${userId}`, undefined, Date.now(), g.ip);
   return done(g.e.admin.passwordReset);

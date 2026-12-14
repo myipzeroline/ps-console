@@ -2,9 +2,17 @@ import "server-only";
 import { blocksFor } from "./blocklist";
 import { BANKS } from "@/domain/banks";
 import { closeBlockers, type CloseBlocker } from "@/domain/members";
-import { q1, run, tx } from "@/server/db";
+import { q1, run, tolerateMissingColumn, tx } from "@/server/db";
 import { audit, changes } from "./audit";
 import { revokeAllMemberSessions } from "./member-sessions";
+
+/**
+ * Note that a staff member changed a member's details (name, phone, bank account, status or password) now, for
+ * the member list and page. Before migration 25 there is nowhere to note it.
+ */
+export async function touchMember(userId: number, staffId: number, now = Date.now()) {
+  await tolerateMissingColumn(() => run("UPDATE users SET profile_updated_at = ?, profile_updated_by = ? WHERE id = ?", now, staffId, userId), undefined);
+}
 
 /** Staff edits of a member's identity and payout details, and closing/reopening accounts. Every change is audited with before/after. */
 
@@ -96,6 +104,7 @@ export async function updateMember(
         next.bank_name,
         userId,
       );
+      await touchMember(userId, actor.id, now);
       // The phone number is the sign-in name: a changed one signs the member out everywhere.
       if (next.phone !== row.phone) await revokeAllMemberSessions(userId);
       await audit(actor.id, "member.update", `user:${userId}`, { ...diff, reason }, now, actor.ip);
@@ -140,6 +149,7 @@ export async function closeMember(userId: number, reason: string, actor: Actor, 
     });
     if (blockers.length) return { ok: false, blockers };
     await run("UPDATE users SET status = 'closed', closed_at = ?, closed_by = ?, close_reason = ? WHERE id = ?", now, actor.id, reason, userId);
+    await touchMember(userId, actor.id, now);
     await revokeAllMemberSessions(userId);
     await audit(actor.id, "member.close", `user:${userId}`, { before: { status: u.status }, after: { status: "closed" }, reason }, now, actor.ip);
     return { ok: true };
@@ -154,6 +164,7 @@ export async function reopenMember(userId: number, reason: string, actor: Actor,
     );
     if (u?.status !== "closed") return { ok: false as const, error: "notClosed" as const };
     await run("UPDATE users SET status = 'active', closed_at = NULL, closed_by = NULL, close_reason = NULL WHERE id = ?", userId);
+    await touchMember(userId, actor.id, now);
     await audit(
       actor.id,
       "member.reopen",

@@ -5,7 +5,8 @@ import { io } from "next/cache";
 import { bankList, maskAccount, maskPhone } from "@/domain/banks";
 import { tickerNotes } from "@/domain/ticker";
 import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
-import { type MemberListView, type MemberSort } from "@/domain/member-list";
+import { memberSearchWhere, type MemberListView, type MemberSort } from "@/domain/member-list";
+import { MEMBER_EDIT_ACTIONS, memberEditOf } from "@/domain/member-edits";
 import { addDays, dayKey, dayStartMs } from "@/core/rules/time";
 import { json, q, q1, tolerateMissingColumn, tolerateMissingTable } from "@/server/db";
 import { can, type Employee } from "@/server/services/employee-auth";
@@ -52,14 +53,15 @@ const MEMBER_ORDER: Record<MemberSort, string> = {
   balance: "u.balance DESC",
   bets: "bets DESC",
   login: "u.last_login_at DESC",
+  updated: "profile_updated_at DESC",
 };
 
 export async function getMembers({ q: search, status, sort, limit, page }: MemberListView) {
   const viewer = await requireEmployee("members.view");
   await io();
-  const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const where = `u.role = 'member' AND u.is_simulated = 0 ${search ? "AND (u.phone LIKE ? OR u.name LIKE ? OR u.ref_code = ?)" : ""}`;
-  const params = search ? [like, like, search.toUpperCase()] : [];
+  const found = memberSearchWhere(search);
+  const where = `u.role = 'member' AND u.is_simulated = 0 ${found ? `AND ${found.sql}` : ""}`;
+  const params = found?.params ?? [];
   // Anything that is neither active nor closed counts as suspended, as the badges show it.
   const kind = "CASE WHEN u.status IN ('active','closed') THEN u.status ELSE 'suspended' END";
   const groups = await q<{ kind: "active" | "suspended" | "closed"; n: number }>(
@@ -74,7 +76,7 @@ export async function getMembers({ q: search, status, sort, limit, page }: Membe
   const total = counts[status];
   const pages = Math.max(1, Math.ceil(total / limit));
   const current = Math.min(page, pages);
-  const rows = await q<{
+  type ListRow = {
     id: number;
     phone: string | null;
     name: string;
@@ -82,22 +84,35 @@ export async function getMembers({ q: search, status, sort, limit, page }: Membe
     balance: number;
     created_at: number;
     last_login_at: number | null;
+    profile_updated_at: number | null;
+    profile_updated_by: number | null;
+    updated_by_name: string | null;
     bets: number | null;
     bank_code: string | null;
     bank_account: string | null;
     bank_name: string | null;
     game_username: string | null;
-  }>(
-    `SELECT u.id, u.phone, u.name, u.status, u.balance, u.created_at, u.last_login_at, u.bank_code, u.bank_account, u.bank_name,
-            (SELECT SUM(s.bets) FROM game_daily_stats s WHERE s.user_id = u.id) AS bets,
-            (SELECT g.username FROM game_accounts g WHERE g.user_id = u.id) AS game_username
-     FROM users u WHERE ${where} ${status === "all" ? "" : `AND ${kind} = ?`}
-     ORDER BY ${MEMBER_ORDER[sort]}, u.id DESC LIMIT ? OFFSET ?`,
-    ...params,
-    ...(status === "all" ? [] : [status]),
-    limit,
-    (current - 1) * limit,
-  );
+  };
+  // When a member's details last changed, and the staff member who changed them (none: the member did).
+  const changed = {
+    yes: `u.profile_updated_at, u.profile_updated_by,
+          (SELECT COALESCE(e.username, e.name) FROM employees e WHERE e.id = u.profile_updated_by) AS updated_by_name`,
+    no: "NULL AS profile_updated_at, NULL AS profile_updated_by, NULL AS updated_by_name",
+  };
+  const read = (updated: string) =>
+    q<ListRow>(
+      `SELECT u.id, u.phone, u.name, u.status, u.balance, u.created_at, u.last_login_at, ${updated}, u.bank_code, u.bank_account, u.bank_name,
+              (SELECT SUM(s.bets) FROM game_daily_stats s WHERE s.user_id = u.id) AS bets,
+              (SELECT g.username FROM game_accounts g WHERE g.user_id = u.id) AS game_username
+       FROM users u WHERE ${where} ${status === "all" ? "" : `AND ${kind} = ?`}
+       ORDER BY ${MEMBER_ORDER[sort]}, u.id DESC LIMIT ? OFFSET ?`,
+      ...params,
+      ...(status === "all" ? [] : [status]),
+      limit,
+      (current - 1) * limit,
+    );
+  // The column comes with migration 25: before it, no member has a time of change yet.
+  const rows = await read(changed.yes).catch((error: { errno?: number }) => (error?.errno === 1054 ? read(changed.no) : Promise.reject(error)));
   // Warnings for the rows on this page: blocklist matches (checked on the real details).
   const people = new Map<number, Identity>(
     rows.map((r) => [r.id, { phone: r.phone, bankCode: r.bank_code, bankAccount: r.bank_account, name: r.name, bankName: r.bank_name }]),
@@ -107,7 +122,7 @@ export async function getMembers({ q: search, status, sort, limit, page }: Membe
   const first = (current - 1) * limit;
   // `no` is the row's position in the whole filtered list, so it carries on across pages.
   return {
-    // Bank details were only needed for the blocklist check; the list does not carry them.
+    // The bank account in full only for staff who may contact or pay members, like the phone.
     members: rows.map((r, i) => ({
       id: r.id,
       name: r.name,
@@ -116,6 +131,11 @@ export async function getMembers({ q: search, status, sort, limit, page }: Membe
       bets: r.bets,
       created_at: r.created_at,
       last_login_at: r.last_login_at,
+      updated_at: r.profile_updated_at === null ? null : Number(r.profile_updated_at),
+      /** who changed the details last: a staff member's name, or null when the member did */
+      updated_by: r.profile_updated_by === null ? null : (r.updated_by_name ?? `#${r.profile_updated_by}`),
+      bank_code: r.bank_code,
+      bank_account: view.account(r.bank_account),
       no: first + i + 1,
       phone: view.phone(r.phone),
       blocked: blocked.has(r.id),
@@ -215,7 +235,7 @@ export async function getMember(userId: number) {
     ),
   ]);
   const view = contactView(viewer);
-  const [points, pointRule, blocks, live, level] = await Promise.all([
+  const [points, pointRule, blocks, live, level, lastChange, editRows] = await Promise.all([
     pointsOf(userId, 50),
     getSetting("points"),
     // Checked on the real details, before anything is masked for this viewer.
@@ -224,10 +244,39 @@ export async function getMember(userId: number) {
     account ? liveGameUser(account.username) : Promise.resolve(null),
     // The VIP level (null while levels are off; the table may not exist before its migration ran).
     tolerateMissingTable(() => memberLevel(userId), null),
+    // When the details last changed and who changed them (no staff: the member did); columns of migration 25.
+    tolerateMissingColumn(
+      () =>
+        q1<{ at: number | null; by_id: number | null; by_name: string | null }>(
+          `SELECT u.profile_updated_at AS at, u.profile_updated_by AS by_id, COALESCE(e.username, e.name) AS by_name
+           FROM users u LEFT JOIN employees e ON e.id = u.profile_updated_by WHERE u.id = ?`,
+          userId,
+        ),
+      undefined,
+    ),
+    // Staff edits of this member's details, newest first.
+    q<{ action: string; detail: string | null; created_at: number; actor: string | null }>(
+      `SELECT a.action, a.detail, a.created_at, COALESCE(e.username, e.name) AS actor
+       FROM audit_log a LEFT JOIN employees e ON e.id = a.actor_id
+       WHERE a.target = ? AND a.action IN (${MEMBER_EDIT_ACTIONS.map(() => "?").join(", ")})
+       ORDER BY a.created_at DESC, a.id DESC LIMIT 30`,
+      `user:${userId}`,
+      ...MEMBER_EDIT_ACTIONS,
+    ),
   ]);
+  // Phone numbers and bank accounts in the history are shown as the rest of the page shows them.
+  const edits = editRows.flatMap((r) => {
+    const e = memberEditOf({ ...r, detail: json.parse<unknown>(r.detail, null) });
+    if (!e) return [];
+    const shown = (field: string, v: string | null) => (field === "phone" ? view.phone(v) : field === "bank_account" ? view.account(v) : v);
+    return [{ ...e, fields: e.fields.map((f) => ({ ...f, before: shown(f.field, f.before), after: shown(f.field, f.after) })) }];
+  });
   const others = can(viewer, "members.block") ? await othersBlocked(blocks, userId) : new Map<number, number>();
   return {
     user: { ...user, phone: view.phone(user.phone), bank_account: view.account(user.bank_account), closed_by_name: closedBy?.name ?? null },
+    /** when the member's details last changed, and the staff member who did it (null: the member) */
+    lastChange: lastChange?.at ? { at: Number(lastChange.at), by: lastChange.by_id === null ? null : (lastChange.by_name ?? `#${lastChange.by_id}`) } : null,
+    edits,
     level: level && { name: level.tier.name, index: level.index, bets: level.bets, next: level.next && { name: level.next.name, minBets: level.next.minBets } },
     points: points.points,
     pointMoves: points.moves.map((m) => ({ ...m, before: Number(m.balance_after) - Number(m.amount) })),

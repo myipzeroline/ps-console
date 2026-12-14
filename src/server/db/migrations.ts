@@ -639,6 +639,18 @@ export const MIGRATIONS: Migration[] = [
       ) ${T}`,
     ],
   },
+  {
+    version: 25,
+    name: "when and by whom a member's details last changed",
+    statements: [
+      // Name, phone, bank account, status or password, changed by the member (by NULL) or by a staff member
+      // (their employees.id): the member list and the member page show it.
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_updated_at BIGINT NULL",
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_updated_by INT NULL",
+      // The member page reads that member's edits from the audit log: by target, newest first.
+      "ALTER TABLE audit_log ADD KEY IF NOT EXISTS audit_log_target (target, created_at)",
+    ],
+  },
 ];
 
 /** Every table this app creates, children first (tests truncate and drop in this order). */

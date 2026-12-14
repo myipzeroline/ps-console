@@ -1,7 +1,7 @@
 /** The member list's address: search, status tab, order (always highest or newest first), and page. */
 
 export const MEMBER_STATUSES = ["all", "active", "suspended", "closed"] as const;
-export const MEMBER_SORTS = ["joined", "balance", "bets", "login"] as const;
+export const MEMBER_SORTS = ["joined", "balance", "bets", "login", "updated"] as const;
 /** Rows per page staff can choose; the first is the default. */
 export const MEMBER_PAGE_SIZES = [50, 20, 100, 200] as const;
 
@@ -40,4 +40,25 @@ export function memberListHref(view: MemberListView, change: Partial<MemberListV
   if (next.page > 1) query.set("page", String(next.page));
   const s = query.toString();
   return s ? `/members?${s}` : "/members";
+}
+
+/** LIKE's own wildcards typed in the box, taken literally. */
+const literal = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * The search box as a condition on users u: the phone, the name or the invite code; and when it is a number of
+ * 4 digits or more (dashes and spaces allowed), the phone and the bank account by their digits, so
+ * 123-4-56789-0 finds an account saved as 1234567890 and the other way round. Null when nothing is typed.
+ */
+export function memberSearchWhere(q: string): { sql: string; params: string[] } | null {
+  if (!q) return null;
+  const like = `%${literal(q)}%`;
+  const parts = ["u.phone LIKE ?", "u.name LIKE ?", "u.ref_code = ?"];
+  const params = [like, like, q.toUpperCase()];
+  const digits = q.replace(/[\s-]/g, "");
+  if (/^\d{4,}$/.test(digits)) {
+    parts.push("u.phone LIKE ?", "REPLACE(REPLACE(u.bank_account, '-', ''), ' ', '') LIKE ?");
+    params.push(`%${digits}%`, `%${digits}%`);
+  }
+  return { sql: `(${parts.join(" OR ")})`, params };
 }
