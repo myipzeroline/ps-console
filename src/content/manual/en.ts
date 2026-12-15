@@ -367,6 +367,17 @@ export const manual: Manual = {
           what: "Contact channels, whether sign-ups are open, minimum and maximum deposits and withdrawals, the pussy888 app links, the cashback rate, and referral commission.",
         },
         {
+          id: "popup",
+          href: "/popup",
+          title: "Announcement popup",
+          what: "A popup members see when they sign in, and each time they open the site while signed in. It holds up to 5 announcements, each a picture, words or both, with a button to the page you choose.",
+          steps: [
+            "Press “Add announcement” and add a picture (portrait 4:5 works best) or a title and message. Add a link if you want a button, such as /promotions.",
+            "Check the preview on the right, then turn on “Show the popup to members”. Turn it off to stop showing everything without deleting announcements.",
+          ],
+          careful: ["Members can tick “Don't show again today”. When you edit or add an announcement, they see it again even if they ticked it."],
+        },
+        {
           id: "branding",
           href: "/branding",
           title: "Name, logo and meta",

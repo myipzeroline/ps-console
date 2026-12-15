@@ -1,6 +1,7 @@
 import "server-only";
 import { DEFAULT_ACTIVITIES } from "@/domain/activities";
 import { DEFAULT_BANK_LIST } from "@/domain/banks";
+import { DEFAULT_LOGIN_POPUP } from "@/domain/login-popup";
 import { DEFAULT_POINT_RULE } from "@/domain/points";
 import { DEFAULT_THEME, type ThemeId } from "@/domain/themes";
 import { DEFAULT_TICKER } from "@/domain/ticker";
@@ -20,6 +21,8 @@ const DEFAULTS = {
   banks: DEFAULT_BANK_LIST,
   /** the home page's scrolling ticker (ticker page) */
   ticker: DEFAULT_TICKER,
+  /** the announcements members see in a popup when they sign in (popup page) */
+  loginPopup: DEFAULT_LOGIN_POPUP,
   /** staff chats for deposits matched from bank notifications (Telegram page); the bot token is sealed */
   telegram: { enabled: false, token: null as string | null, matchedChat: "", alertsChat: "" },
 };

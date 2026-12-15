@@ -22,6 +22,8 @@ export const IMAGE_PROFILES = {
   // Lobby game covers are portrait 3:4 tiles on the member site.
   gameCover: { box: [600, 800], format: "webp", quality: 85, min: [150, 150] },
   promotion: { box: [1200, 1200], format: "webp", quality: 82, min: [200, 100] },
+  // The sign-in popup's announcements: shown up to about 24rem wide on phones, often a tall poster.
+  popup: { box: [1080, 1620], format: "webp", quality: 85, min: [300, 150] },
   // Payment-gateway logos: small, shown in a square beside the method on the member's deposit tab.
   gatewayLogo: { box: [256, 256], format: "webp", quality: 90, min: [64, 64] },
 } as const satisfies Record<string, Profile>;

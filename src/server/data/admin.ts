@@ -4,6 +4,7 @@ import "server-only";
 import { io } from "next/cache";
 import { bankList, maskAccount, maskPhone } from "@/domain/banks";
 import { tickerNotes } from "@/domain/ticker";
+import { readLoginPopup } from "@/domain/login-popup";
 import { PROVIDER_IDS, providerOf } from "@/server/payments/providers";
 import { memberSearchWhere, type MemberListView, type MemberSort } from "@/domain/member-list";
 import { MEMBER_EDIT_ACTIONS, memberEditOf } from "@/domain/member-edits";
@@ -397,6 +398,14 @@ export async function getTickerPage() {
   const s = await getSettings();
   const notes = tickerNotes(s.ticker, s.site);
   return { ticker: { ...s.ticker, notes }, legacy: s.ticker.notes === null && notes.length > 0, now: Date.now() };
+}
+
+/** The popup page: the announcements, and the member site's theme so the preview wears its colours. */
+export async function getPopupPage() {
+  await requireEmployee("content.manage");
+  await io();
+  const s = await getSettings();
+  return { popup: readLoginPopup(s.loginPopup), theme: s.theme.id };
 }
 
 export async function getAllSettings() {

@@ -28,6 +28,8 @@ import { audit, changes } from "@/server/services/audit";
 import { hashPassword, type Employee } from "@/server/services/employee-auth";
 import { revokeAllMemberSessions } from "@/server/services/member-sessions";
 import { deleteBanner, moveBanner, saveBanner, setBannerImage } from "@/server/services/banners";
+import { POPUP_SLIDES_MAX, SLIDE_ID, cleanSlideFields } from "@/domain/login-popup";
+import { deleteSlide, moveSlide, saveSlide, setPopupEnabled, setSlideOn, type PopupError, type SlideImage } from "@/server/services/login-popup";
 import { adjustBankAccount, archiveBankAccount, saveBankAccount, type BankAccountInput, type BankError } from "@/server/services/banks";
 import { approveDeposit, approveWithdrawal, pendingCounts, rejectDeposit, rejectWithdrawal } from "@/server/services/finance";
 import { closeMember, reopenMember, touchMember, updateMember, type MemberEdit, type MemberEditError } from "@/server/services/members";
@@ -1077,6 +1079,87 @@ export async function deleteBannerAction(id: number): Promise<ActionResult> {
   if (!isId(id)) return { ok: false, error: g.e.banners.notFound };
   await deleteBanner(id, g.viewer.id);
   return done(g.e.admin.bannerDeleted);
+}
+
+/* ---------- the popup members see when they sign in ---------- */
+
+const isSlideId = (v: unknown): v is string => typeof v === "string" && SLIDE_ID.test(v);
+const popupError = (e: Dict["errors"], error: PopupError) => fmt(e.popup[error], { max: POPUP_SLIDES_MAX });
+
+/** The announcement form's words, link and switch as the service reads them. */
+function popupForm(formData: FormData) {
+  const text = (k: string) => String(formData.get(k) ?? "");
+  let i18n: unknown = {};
+  try {
+    i18n = JSON.parse(text("i18n") || "{}");
+  } catch {
+    i18n = {};
+  }
+  return { title: text("title"), body: text("body"), cta: text("cta"), href: text("href"), on: formData.get("on") === "on", i18n };
+}
+
+/** Add an announcement (id null) or change one: words, link, switch and picture come in one form. */
+export async function savePopupSlideAction(id: string | null, formData: FormData): Promise<ActionResult> {
+  const g = await gate("content.manage");
+  if ("refusal" in g) return g.refusal;
+  if (id !== null && !isSlideId(id)) return { ok: false, error: g.e.popup.notFound };
+  const input = popupForm(formData);
+  // A form refused for its link uploads nothing.
+  const form = cleanSlideFields(input);
+  if (!form.ok) return { ok: false, error: popupError(g.e, form.error) };
+  let image: SlideImage = formData.get("removeImage") === "on" ? "remove" : null;
+  const file = formData.get("image");
+  if (file instanceof File && file.size > 0) {
+    const saved = await saveImage(new Uint8Array(await file.arrayBuffer()), "popup", { kind: "banner", ownerId: g.viewer.id, profile: "popup" });
+    if (!saved.ok) return { ok: false, error: fmt(g.e.admin.popupImageFailed, { error: saved.error }) };
+    image = { name: saved.name, width: saved.width, height: saved.height };
+  }
+  // A picture uploaded for an announcement that is then refused (or fails to save) is deleted again.
+  const uploaded = image && image !== "remove" ? image.name : null;
+  const r = await saveSlide(id, input, image, { id: g.viewer.id, ip: g.ip }).catch(async (error: unknown) => {
+    if (uploaded) await removeImage(uploaded);
+    throw error;
+  });
+  if (!r.ok) {
+    if (uploaded) await removeImage(uploaded);
+    return { ok: false, error: popupError(g.e, r.error) };
+  }
+  return done(id === null ? g.e.admin.popupAdded : g.e.admin.popupSaved);
+}
+
+export async function setPopupSlideOnAction(id: string, on: boolean): Promise<ActionResult> {
+  const g = await gate("content.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isSlideId(id)) return { ok: false, error: g.e.popup.notFound };
+  const r = await setSlideOn(id, on === true, { id: g.viewer.id, ip: g.ip });
+  if (!r.ok) return { ok: false, error: popupError(g.e, r.error) };
+  return done(on === true ? g.e.admin.popupShown : g.e.admin.popupHidden);
+}
+
+export async function movePopupSlideAction(id: string, dir: -1 | 1): Promise<ActionResult> {
+  const g = await gate("content.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isSlideId(id)) return { ok: false, error: g.e.popup.notFound };
+  const r = await moveSlide(id, dir === -1 ? -1 : 1, { id: g.viewer.id, ip: g.ip });
+  if (!r.ok) return { ok: false, error: popupError(g.e, r.error) };
+  return done(g.e.admin.popupMoved);
+}
+
+export async function deletePopupSlideAction(id: string): Promise<ActionResult> {
+  const g = await gate("content.manage");
+  if ("refusal" in g) return g.refusal;
+  if (!isSlideId(id)) return { ok: false, error: g.e.popup.notFound };
+  const r = await deleteSlide(id, { id: g.viewer.id, ip: g.ip });
+  if (!r.ok) return { ok: false, error: popupError(g.e, r.error) };
+  return done(g.e.admin.popupDeleted);
+}
+
+/** The switch for the whole popup. */
+export async function setPopupEnabledAction(enabled: boolean): Promise<ActionResult> {
+  const g = await gate("content.manage");
+  if ("refusal" in g) return g.refusal;
+  await setPopupEnabled(enabled === true, { id: g.viewer.id, ip: g.ip });
+  return done(enabled === true ? g.e.admin.popupOn : g.e.admin.popupOff);
 }
 
 /* ---------- staff and roles ---------- */

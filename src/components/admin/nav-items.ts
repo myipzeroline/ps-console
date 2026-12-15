@@ -43,6 +43,7 @@ type ItemKey =
   | "tournament"
   | "banners"
   | "ticker"
+  | "popup"
   | "push"
   | "theme"
   | "branding"
@@ -157,6 +158,8 @@ export const NAV: Section[] = [
     icon: Settings,
     items: [
       { href: "/settings", key: "settings", need: "settings.manage" },
+      // The popup members see when they sign in: the site's announcements to its members, pictures or words
+      { href: "/popup", key: "popup", need: "content.manage" },
       { href: "/branding", key: "branding", need: "settings.manage" },
       { href: "/theme", key: "theme", need: "theme.manage" },
       { href: "/telegram", key: "telegram", need: "settings.manage" },
